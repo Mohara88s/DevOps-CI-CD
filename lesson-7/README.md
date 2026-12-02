@@ -12,14 +12,14 @@ Docker-образу, завантаження його в Amazon ECR (`lesson-5-
 lesson-7/
 │
 ├── main.tf                  # Головний файл для підключення модулів
-├── backend.tf               # Налаштування бекенду для стейтів (S3 + DynamoDB)
+├── backend.tf               # Налаштування бекенду для стейтів (S3)
 ├── outputs.tf               # Загальні виводи ресурсів
 │
 ├── modules/                 # Каталог з усіма модулями
-│   ├── s3-backend/          # Модуль для S3 та DynamoDB
+│   ├── s3-backend/          # Модуль для S3
 │   │   ├── s3.tf            # Створення S3-бакета
 │   │   ├── variables.tf     # Змінні для S3
-│   │   └── outputs.tf       # Виведення інформації про S3 та DynamoDB
+│   │   └── outputs.tf       # Виведення інформації про S3
 │   │
 │   ├── vpc/                 # Модуль для VPC
 │   │   ├── vpc.tf           # Створення VPC, підмереж, Internet Gateway
