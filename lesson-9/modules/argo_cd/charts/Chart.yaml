@@ -1,0 +1,4 @@
+apiVersion: v2
+name: argo-apps
+version: 0.1.0
+description: Helm chart for Argo CD Applications and Repositories

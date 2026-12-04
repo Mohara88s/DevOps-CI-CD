@@ -1,0 +1,30 @@
+argoNamespace: argocd
+
+applications:
+  - name: django-app
+    namespace: default
+    project: default
+    source:
+      repoURL: https://github.com/Mohara88s/DevOps-CI-CD.git
+      path: lesson-9/charts/django-app
+      targetRevision: main
+      helm:
+        valueFiles:
+          - values.yaml
+    destination:
+      server: https://kubernetes.default.svc
+      namespace: default
+    syncPolicy:
+      automated:
+        prune: true
+        selfHeal: true
+
+repositories:
+  - name: devops-ci-cd
+    url: https://github.com/Mohara88s/DevOps-CI-CD.git
+    username: "${github_username}"
+    password: "${github_token}"
+
+repoConfig:
+  insecure: "true"
+  enableLfs: "true"

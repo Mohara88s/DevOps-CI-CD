@@ -1,0 +1,13 @@
+server:
+  service:
+    type: LoadBalancer
+    port: 443
+
+dex:
+  enabled: false
+
+notifications:
+  enabled: false
+
+applicationSet:
+  enabled: false

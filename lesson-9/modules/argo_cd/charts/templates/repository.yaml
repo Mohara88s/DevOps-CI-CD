@@ -1,0 +1,19 @@
+{{- range .Values.repositories }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: repo-{{ .name }}
+  namespace: {{ $.Values.argoNamespace | default $.Release.Namespace }}
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  type: git
+  url: {{ .url | quote }}
+  username: {{ .username | quote }}
+  password: {{ .password | quote }}
+  {{- if $.Values.repoConfig }}
+  insecure: {{ $.Values.repoConfig.insecure | default "false" | quote }}
+  enableLfs: {{ $.Values.repoConfig.enableLfs | default "false" | quote }}
+  {{- end }}
+---
+{{- end }}

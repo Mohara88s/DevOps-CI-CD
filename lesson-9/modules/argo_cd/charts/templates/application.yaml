@@ -1,0 +1,28 @@
+{{- range .Values.applications }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Values.argoNamespace | default $.Release.Namespace }}
+spec:
+  project: {{ .project | default "default" }}
+  source:
+    repoURL: {{ .source.repoURL | quote }}
+    path: {{ .source.path | quote }}
+    targetRevision: {{ .source.targetRevision | default "HEAD" }}
+    {{- if .source.helm }}
+    helm:
+      {{- if .source.helm.valueFiles }}
+      valueFiles:
+        {{- toYaml .source.helm.valueFiles | nindent 8 }}
+      {{- end }}
+    {{- end }}
+  destination:
+    server: {{ .destination.server | quote }}
+    namespace: {{ .destination.namespace | default .namespace | default "default" }}
+  {{- if .syncPolicy }}
+  syncPolicy:
+    {{- toYaml .syncPolicy | nindent 4 }}
+  {{- end }}
+---
+{{- end }}

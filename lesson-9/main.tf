@@ -39,8 +39,8 @@ module "eks" {
   cluster_name  = "eks-cluster-demo"        # Назва кластера
   subnet_ids    = module.vpc.public_subnets # ID підмереж
   instance_type = "t3.small"                # Тип інстансів
-  desired_size  = 1                         # Бажана кількість нодів
-  max_size      = 2                         # Максимальна кількість нодів
+  desired_size  = 2                         # Бажана кількість нодів
+  max_size      = 3                         # Максимальна кількість нодів
   min_size      = 1                         # Мінімальна кількість нодів
 }
 
@@ -98,6 +98,18 @@ module "jenkins" {
   providers = {
     helm = helm
   }
+
+  depends_on = [
+    kubernetes_storage_class_v1.gp3
+  ]
+}
+
+module "argo_cd" {
+  source          = "./modules/argo_cd"
+  namespace       = "argocd"
+  chart_version   = "5.46.4"
+  github_username = var.github_username
+  github_token    = var.github_token
 
   depends_on = [
     kubernetes_storage_class_v1.gp3
