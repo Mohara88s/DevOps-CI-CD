@@ -17,6 +17,12 @@ spec:
         - sleep
       args:
         - "99d"
+    - name: git
+      image: alpine/git
+      command:
+        - sleep
+      args:
+        - "99d"
 """
     }
   }
@@ -48,7 +54,7 @@ spec:
 
     stage('Update Helm Values & Push to Git') {
       steps {
-        container('kaniko') {
+        container('git') {
           withCredentials([
             usernamePassword(
               credentialsId: 'github-token',
