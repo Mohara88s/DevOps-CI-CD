@@ -67,6 +67,7 @@ spec:
               cd /home/jenkins/agent/workspace/goit-django-docker
               git config --global user.name "Jenkins CI"
               git config --global user.email "jenkins@example.com"
+              git config --global --add safe.directory /home/jenkins/agent/workspace/goit-django-docker
 
               sed -i "s|tag:.*|tag: \\"${IMAGE_TAG}\\"|g" "${VALUES_FILE}"
 
