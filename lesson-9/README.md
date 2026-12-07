@@ -1,10 +1,31 @@
-# Lesson 7: Розгортання Django у кластері Amazon EKS за допомогою Helm
+# Lesson 9: CI/CD та GitOps пайплайн: Jenkins + Kaniko + ECR + Helm + Argo CD у кластері Amazon EKS
 
-У цьому модулі реалізовано повний цикл розгортання Django-застосунку в AWS: від
-створення інфраструктури (VPC, ECR, Amazon EKS) за допомогою Terraform до збірки
-Docker-образу, завантаження його в Amazon ECR (`lesson-5-ecr`) та деплою в
-кластер `eks-cluster-demo` (регіон `eu-north-1`) через власний Helm-чарт
-(`charts/django-app`).
+У цьому модулі реалізовано повний автоматизований цикл CI/CD та GitOps для
+Django-застосунку в AWS (`eu-north-1`): від розгортання інфраструктури (VPC,
+Amazon ECR, Amazon EKS, Jenkins та Argo CD) через Terraform і Helm до збірки
+Docker-образу за допомогою **Kaniko**, оновлення тегу в Git і автоматичної
+синхронізації релізу через **Argo CD**.
+
+## Схема CI/CD та GitOps
+
+```text
+[Git Push / Запуск Jenkins Job]
+              │
+              ▼
+   Jenkins (Kubernetes Agent)
+      ├── Kaniko: збірка та push образу в Amazon ECR (lesson-5-ecr:<tag>)
+      └── Git: оновлення image.tag у charts/django-app/values.yaml та push у гілку
+              │
+              ▼
+    GitHub Repository (гілка lesson-8-9 / main)
+              │
+              ▼
+     Argo CD Application (стежить за Helm-чартом)
+              │
+              ▼
+   Amazon EKS Cluster (eks-cluster-demo)
+      └── Deployment / Service / ConfigMap / HPA (django-app)
+```
 
 ## Структура проєкту
 
@@ -37,9 +58,29 @@ lesson-7/
 │   │   ├── node.tf          # Конфігурація Node Group (робочих вузлів)
 │   │   ├── variables.tf     # Змінні для EKS
 │   │   └── outputs.tf       # Виведення інформації про кластер
+│   │
+│   ├── jenkins/             # Модуль для Helm-установки Jenkins
+│   │   ├── jenkins.tf       # Helm release для Jenkins
+│   │   ├── variables.tf     # Змінні (ресурси, креденшели, values)
+│   │   ├── providers.tf     # Оголошення провайдерів
+│   │   ├── values.yaml      # Конфігурація jenkins
+│   │   └── outputs.tf       # Виводи (URL, пароль адміністратора)
+│   │
+│   └── argo_cd/             # Модуль для Helm-установки Argo CD
+│       ├── jenkins.tf       # Helm release для Jenkins
+│       ├── variables.tf     # Змінні (версія чарта, namespace, repo URL тощо)
+│       ├── providers.tf     # Kubernetes+Helm.  переносимо з модуля jenkins
+│       ├── values.yaml      # Кастомна конфігурація Argo CD
+│       ├── outputs.tf       # Виводи (hostname, initial admin password)
+│		    └──charts/                  # Helm-чарт для створення app'ів
+│ 	 	    ├── Chart.yaml
+│	  	    ├── values.yaml          # Список applications, repositories
+│			    └── templates/
+│		        ├── application.yaml
+│		        └── repository.yaml
 │
 ├── charts/
-│   └── django-app/
+│   └── django-app/          # Helm-чарт цільового застосунку
 │       ├── templates/
 │       │   ├── deployment.yaml
 │       │   ├── service.yaml
@@ -49,210 +90,155 @@ lesson-7/
 │       └── values.yaml     # Параметри образу, сервісу, HPA та ConfigMap
 │
 ├── pic/                     # Скріншоти підтвердження працездатності
+├── Jenkinsfile              # Pipeline: Kaniko build/push -> оновлення values.yaml -> git push
 └── README.md                # Документація проєкту
 ```
 
-## Крок 1. Розгортання інфраструктури через Terraform
+## 1. Як застосувати Terraform
 
-Інфраструктура (VPC, ECR-репозиторій `lesson-5-ecr`, кластер EKS
-`eks-cluster-demo` та група вузлів) описується декларативно за допомогою
-Terraform.
+### Віддалений бекенд стану (Amazon S3)
 
-### Як працює віддалений backend (Amazon S3)
+Стан Terraform (`terraform.tfstate`) зберігається у віддаленому бакеті **Amazon
+S3** з блокуванням через `use_lockfile = true` (без необхідності створювати
+окрему таблицю DynamoDB). Якщо S3-бакет ще не існує, спершу створіть його через
+модуль `s3-backend` і після цього увімкніть `backend "s3"` у `backend.tf`.
 
-У файлі `backend.tf` налаштовано віддалене зберігання стану Terraform
-(`terraform.tfstate`) в **Amazon S3**:
+### Підготовка змінних оточення та запуск
 
-- **Централізоване зберігання:** файл стану зберігається в захищеному S3-бакеті
-  з увімкненим версіонуванням, що дозволяє відстежувати історію змін і
-  відновлювати попередні версії.
-- **Блокування стану (State Locking):** використовується вбудований механізм
-  блокування S3 (`use_lockfile = true`), який створює lock-файл безпосередньо в
-  бакеті під час виконання `terraform apply` та запобігає одночасному зміненню
-  інфраструктури без необхідності піднімати окрему таблицю DynamoDB.
-
-_(Примітка: якщо S3-бакет ще не створений, спочатку розгорніть модуль
-`s3-backend` із локальним стейтом, а потім увімкніть `backend "s3"` у
-`backend.tf` та мігруйте стан)._
-
-### Команди розгортання інфраструктури
-
-1. Ініціалізація робочого каталогу, завантаження провайдерів та підключення до
-   S3-бекенду:
+1. Ініціалізуйте робочий каталог і підключіть бекенд:
 
 ```powershell
 terraform init
 ```
 
-2. Перевірка плану змін:
+2. Завантажте значення `GITHUB_TOKEN` / `GITHUB_USERNAME` (або `TF_VAR_*`) із
+   локального `.env` у змінні середовища PowerShell, щоб Terraform міг передати
+   креденшели для репозиторію/Argo CD:
+
+```powershell
+Get-Content .env | ForEach-Object {
+  if ($_ -match '^\s*([^#][^=]*?)\s*=\s*(.*)\s*$') {
+    $name = $matches[1].Trim()
+    $value = $matches[2].Trim().Trim('"').Trim("'")
+    if ($name -eq "GITHUB_TOKEN" -or $name -eq "TF_VAR_github_token") {
+      $env:TF_VAR_github_token = $value
+    }
+    if ($name -eq "GITHUB_USERNAME" -or $name -eq "TF_VAR_github_username") {
+      $env:TF_VAR_github_username = $value
+    }
+  }
+}
+```
+
+3. Перевірте план змін та застосуйте інфраструктуру (VPC, ECR, EKS, Jenkins,
+   Argo CD):
 
 ```powershell
 terraform plan
-```
-
-3. Створення інфраструктури в AWS:
-
-```powershell
 terraform apply
 ```
 
-4. Оновлення конфігурації `kubectl` для підключення до створеного кластера EKS:
+4. Налаштуйте `kubectl` для роботи з кластером EKS:
 
 ```powershell
 aws eks update-kubeconfig --region eu-north-1 --name eks-cluster-demo
 ```
 
-## Крок 2. Збірка та завантаження Docker-образу в Amazon ECR
+Перевірка доступності API-сервера кластера EKS:
 
-Після створення ECR-репозиторію `lesson-5-ecr` необхідно зібрати Docker-образ
-Django-застосунку та завантажити його в реєстр AWS.
+![Перевірка API-сервера EKS](./pic/complete3.jpg)
 
-1. Авторизація Docker у приватному реєстрі Amazon ECR:
+## 2. Як перевірити Jenkins job
+
+Jenkins працює у кластері та запускає збірки на динамічному **Kubernetes Agent**
+із контейнерами для **Kaniko** та **Git**.
+
+1. Отримайте зовнішню адресу сервісу Jenkins (`LoadBalancer`):
 
 ```powershell
-aws ecr get-login-password --region eu-north-1 | docker login --username AWS --password-stdin 548088752866.dkr.ecr.eu-north-1.amazonaws.com
+kubectl get svc -n jenkins
 ```
 
-2. Збірка локального Docker-образу (виконується з директорії, де знаходиться
-   `Dockerfile` застосунку):
+![Сервіс Jenkins у кластері](./pic/jenkins1.jpg)
+
+2. Відкрийте веб-інтерфейс Jenkins за отриманим `EXTERNAL-IP`, перейдіть до
+   job/pipeline (`goit-django-docker` та `seed-job`) і запустіть збірку (**Build
+   Now**).
+
+![Інтерфейс Jenkins та статус успішних збірок](./pic/jenkins.jpg)
+
+3. Перевірте **Console Output** обраної збірки (`#6`), щоб переконатися, що
+   кожен етап `Jenkinsfile` завершився успішно (`SUCCESS`):
+   - **Kaniko** зібрав Docker-образ із `Dockerfile` і завантажив його до
+     `548088752866.dkr.ecr.eu-north-1.amazonaws.com/lesson-5-ecr` із новим тегом
+     (`build-6`).
+   - **Git** оновив поле `image.tag` у `charts/django-app/values.yaml` та зробив
+     коміт (`chore(ci): update image tag to build-6 [skip ci]`) і `git push` у
+     цільову гілку репозиторію з використанням GitHub credentials.
+
+4. Перевірте наявність тегу в ECR та свіжого коміту в репозиторії:
 
 ```powershell
-docker build -t lesson-5-ecr .
+aws ecr describe-images --region eu-north-1 --repository-name lesson-5-ecr
+git pull
 ```
 
-3. Тегування образу під URL репозиторію в ECR:
+## 3. Як побачити результат в Argo CD
+
+Argo CD відстежує Helm-чарт `charts/django-app` у Git-репозиторії та автоматично
+синхронізує стан ресурсів у кластері EKS після появи нового коміту з оновленим
+тегом образу.
+
+1. Отримайте зовнішню адресу сервісу Argo CD (`argo-cd-argocd-server` типу
+   `LoadBalancer`):
 
 ```powershell
-docker tag lesson-5-ecr:latest 548088752866.dkr.ecr.eu-north-1.amazonaws.com/lesson-5-ecr:latest
+kubectl get svc -n argocd
 ```
 
-4. Завантаження (push) образу в Amazon ECR:
+![Сервіс Argo CD у кластері](./pic/argo-cd1.jpg)
+
+2. Відкрийте UI Argo CD за отриманим `EXTERNAL-IP` та знайдіть застосунок
+   (`django-app`).
+
+3. Перевірте статус застосунку та дерево ресурсів (`ConfigMap`, `Service`,
+   `Deployment`, `HPA`, `Pods`):
+   - **App Health:** `Healthy`.
+   - **Sync Status:** `Synced` (автоматично підтягнуто коміт
+     `chore(ci): update image tag to build-6 [skip ci]`).
+   - **Last Sync:** `Sync OK`.
+
+![Статус застосунку django-app та дерево ресурсів в Argo CD](./pic/argo-cd.jpg)
+
+4. Перевірте стан подів, сервісів, метрик HPA та актуальний тег образу в
+   кластері через `kubectl`:
 
 ```powershell
-docker push 548088752866.dkr.ecr.eu-north-1.amazonaws.com/lesson-5-ecr:latest
-```
-
-## Крок 3. Архітектура та компоненти Helm-чарту
-
-Чарт розташований за шляхом `charts/django-app/` і містить:
-
-- `Chart.yaml` — метадані чарту (`name: django-app`, версія чарту та
-  застосунку).
-- `values.yaml` — конфігурація за замовчуванням:
-  - `image` — репозиторій в ECR
-    (`548088752866.dkr.ecr.eu-north-1.amazonaws.com/lesson-5-ecr`), тег образу
-    (`latest`) та політика завантаження (`IfNotPresent`).
-  - `service` — сервіс типу `LoadBalancer` (порт `80` назовні, `8000` у
-    контейнер).
-  - `autoscaler` — налаштування `HorizontalPodAutoscaler` (`minReplicas: 2`,
-    `maxReplicas: 6`, цільове завантаження CPU `70%`).
-  - `resources` — запити (`requests`) та обмеження (`limits`) для CPU і пам'яті.
-  - `config` — змінні середовища для `ConfigMap` (налаштування підключення до БД
-    з теми 4).
-- `templates/deployment.yaml` — `Deployment` із образом Django,
-  лімітами/запитами ресурсів та підключенням змінних із `ConfigMap` через
-  `envFrom`.
-- `templates/service.yaml` — `Service` типу `LoadBalancer` для зовнішнього
-  доступу до подів.
-- `templates/configmap.yaml` — `ConfigMap` зі змінними середовища з
-  `values.config`.
-- `templates/hpa.yaml` — `HorizontalPodAutoscaler` (`autoscaling/v2`) для
-  автоматичного масштабування подів від 2 до 6 при перевищенні 70% CPU.
-
-## Крок 4. Перевірка та розгортання Helm-чарту в EKS
-
-1. Перевірка синтаксису та структури Helm-чарту:
-
-```powershell
-helm lint .\charts\django-app
-```
-
-2. Попередній рендер маніфестів (опційно):
-
-```powershell
-helm template my-django .\charts\django-app
-```
-
-3. Встановлення або оновлення релізу в кластері EKS:
-
-```powershell
-helm upgrade --install my-django .\charts\django-app
-```
-
-4. Встановлення `metrics-server` (потрібен для збору метрик CPU та коректної
-   роботи HPA):
-
-```powershell
-kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
-```
-
-## Крок 5. Перевірка та оцінка працездатності
-
-1. Перевірити стан вузлів, релізу та створених об'єктів Kubernetes:
-
-```powershell
-kubectl get nodes
-helm list
-kubectl get deploy,svc,cm,hpa,pods
-```
-
-Результат виконання:
-
-![Результат виконання](./pic/complete1.jpg)
-
-2. Перевірити метрики ресурсів подів та стан автоскейлера:
-
-```powershell
+kubectl get pods -A
+kubectl get pods -n default -o wide
+kubectl get deploy -n default -o jsonpath="{range .items[*]}{.metadata.name}{'\t'}{.spec.template.spec.containers[*].image}{'\n'}{end}"
+kubectl get svc -n default
 kubectl top pods
 kubectl get hpa
 ```
 
-Результат виконання:
+Приклад перевірки метрик споживання ресурсів подів та роботи
+`HorizontalPodAutoscaler`:
 
-![Результат виконання](./pic/complete2.jpg)
+![Метрики ресурсів подів та статус HPA](./pic/complete2.jpg)
 
-### Критерії коректної роботи
+5. Переконайтеся, що поди `django-app-django-*` мають статус `Running` (`1/1`)
+   та використовують новий тег образу з ECR, а сервіс отримав адресу
+   `LoadBalancer`.
 
-- Вузли кластера в стані `Ready`, реліз `my-django` має статус `deployed`.
-- Поди `my-django-django-*` запущені (`Running`, `READY 1/1`, без
-  `CrashLoopBackOff` або `OOMKilled`).
-- `Service` має тип `LoadBalancer` і після ініціалізації отримує зовнішню адресу
-  (`EXTERNAL-IP` / DNS-ім'я балансувальника у виводі `kubectl get svc`), за якою
-  застосунок доступний через порт `80`.
-- `ConfigMap` створений і підключений до `Deployment` через `envFrom`.
-- `HPA` (`my-django-hpa`) показує `MINPODS: 2`, `MAXPODS: 6` і цільове значення
-  CPU `70%` (після запуску `metrics-server` у колонці `TARGETS` з'являється
-  поточне завантаження CPU замість `<unknown>`).
+## Очищення ресурсів
 
-## Очищення ресурсів (за потреби)
-
-1. Видалення Helm-релізу з кластера:
-
-```powershell
-helm uninstall my-django
-```
-
-2. Видалення інфраструктури AWS (після видалення `LoadBalancer`, щоб уникнути
-   завислих мережевих ресурсів):
+Щоб уникнути зайвих витрат в AWS, після перевірки завдання видаліть ресурси:
 
 ```powershell
 terraform destroy -auto-approve
 ```
 
-Get-Content .env | ForEach-Object { if
-($_ -match '^\s*([^#][^=]*?)\s*=\s*(.*)\s*$') {
-$name = $matches[1].Trim()
-    $value = $matches[2].Trim().Trim('"').Trim("'")
-    if ($name
--eq "GITHUB_TOKEN" -or
-$name -eq "TF_VAR_github_token") {
-      $env:TF_VAR_github_token = $value
-    }
-    if ($name
--eq "GITHUB_USERNAME" -or
-$name -eq "TF_VAR_github_username") {
-$env:TF_VAR_github_username = $value } } }
-
-terraform apply
-
-aws eks update-kubeconfig --region eu-north-1 --name eks-cluster-demo
+_(Увага: повне видалення інфраструктури через `terraform destroy` також видаляє
+S3-бакет зі стейтом Terraform, тому за потреби повторного запуску спочатку знову
+створюється бекенд/стейт за логікою `s3-backend`.)_
