@@ -64,8 +64,9 @@ spec:
           ]) {
             sh '''
               set -e
-              git config user.name "Jenkins CI"
-              git config user.email "jenkins@example.com"
+              cd /home/jenkins/agent/workspace/goit-django-docker
+              git config --global user.name "Jenkins CI"
+              git config --global user.email "jenkins@example.com"
 
               sed -i "s|tag:.*|tag: \\"${IMAGE_TAG}\\"|g" "${VALUES_FILE}"
 
