@@ -51,7 +51,7 @@ spec:
         container('kaniko') {
           withCredentials([
             usernamePassword(
-              credentialsId: 'github-pat',
+              credentialsId: 'github-token',
               usernameVariable: 'GIT_USER',
               passwordVariable: 'GIT_TOKEN'
             )
