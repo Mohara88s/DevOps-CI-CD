@@ -16,7 +16,7 @@ spec:
       command:
         - sleep
       args:
-        - 99d
+        - "99d"
 """
     }
   }
@@ -25,7 +25,9 @@ spec:
     AWS_REGION   = "eu-north-1"
     ECR_REGISTRY = "548088752866.dkr.ecr.eu-north-1.amazonaws.com"
     IMAGE_NAME   = "lesson-5-ecr"
-    IMAGE_TAG    = "latest"
+    IMAGE_TAG    = "build-${BUILD_NUMBER}"
+    VALUES_FILE  = "lesson-9/charts/django-app/values.yaml"
+    GIT_BRANCH   = "main"
   }
 
   stages {
@@ -33,12 +35,41 @@ spec:
       steps {
         container('kaniko') {
           sh '''
+            set -e
             /kaniko/executor \\
               --context "$(pwd)/lesson-4/django" \\
               --dockerfile "$(pwd)/lesson-4/django/Dockerfile" \\
               --destination="${ECR_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}" \\
               --cache=true
           '''
+        }
+      }
+    }
+
+    stage('Update Helm Values & Push to Git') {
+      steps {
+        container('kaniko') {
+          withCredentials([
+            usernamePassword(
+              credentialsId: 'github-pat',
+              usernameVariable: 'GIT_USER',
+              passwordVariable: 'GIT_TOKEN'
+            )
+          ]) {
+            sh '''
+              set -e
+              git config user.name "Jenkins CI"
+              git config user.email "jenkins@example.com"
+
+              sed -i "s|tag:.*|tag: \\"${IMAGE_TAG}\\"|g" "${VALUES_FILE}"
+
+              git add "${VALUES_FILE}"
+              git commit -m "chore(ci): update image tag to ${IMAGE_TAG} [skip ci]"
+
+              REMOTE_URL=$(git remote get-url origin | sed "s#https://#https://${GIT_USER}:${GIT_TOKEN}@#")
+              git push "$REMOTE_URL" "HEAD:${GIT_BRANCH}"
+            '''
+          }
         }
       }
     }

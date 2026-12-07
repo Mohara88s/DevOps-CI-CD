@@ -238,3 +238,21 @@ helm uninstall my-django
 ```powershell
 terraform destroy -auto-approve
 ```
+
+Get-Content .env | ForEach-Object { if
+($_ -match '^\s*([^#][^=]*?)\s*=\s*(.*)\s*$') {
+$name = $matches[1].Trim()
+    $value = $matches[2].Trim().Trim('"').Trim("'")
+    if ($name
+-eq "GITHUB_TOKEN" -or
+$name -eq "TF_VAR_github_token") {
+      $env:TF_VAR_github_token = $value
+    }
+    if ($name
+-eq "GITHUB_USERNAME" -or
+$name -eq "TF_VAR_github_username") {
+$env:TF_VAR_github_username = $value } } }
+
+terraform apply
+
+aws eks update-kubeconfig --region eu-north-1 --name eks-cluster-demo
