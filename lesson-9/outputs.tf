@@ -60,3 +60,15 @@ output "jenkins_namespace" {
 }
 
 
+#-------------Argo CD-------------
+
+output "argo_cd_server_service" {
+  description = "Argo CD server service"
+  value       = module.argo_cd.argo_cd_server_service
+}
+
+output "argo_cd_admin_password_command" {
+  description = "Команда для отримання початкового пароля адміністратора"
+  value       = module.argo_cd.admin_password_command
+  sensitive   = true
+}

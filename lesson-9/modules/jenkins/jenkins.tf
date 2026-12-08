@@ -28,29 +28,50 @@ resource "aws_iam_role_policy" "jenkins_ecr_policy" {
     Version = "2012-10-17",
     Statement = [
       {
+        Effect   = "Allow",
+        Action   = "ecr:GetAuthorizationToken",
+        Resource = "*"
+      },
+      {
         Effect = "Allow",
         Action = [
-          "ecr:GetAuthorizationToken",
           "ecr:BatchCheckLayerAvailability",
+          "ecr:BatchGetImage",
           "ecr:PutImage",
           "ecr:InitiateLayerUpload",
           "ecr:UploadLayerPart",
           "ecr:CompleteLayerUpload",
           "ecr:DescribeRepositories"
         ],
-        Resource = "*"
+        Resource = "arn:aws:ecr:eu-north-1:548088752866:repository/lesson-5-ecr"
       }
     ]
   })
 }
 
+resource "kubernetes_namespace_v1" "jenkins" {
+  metadata {
+    name = "jenkins"
+  }
+}
+
+resource "kubernetes_service_account_v1" "jenkins_sa" {
+  metadata {
+    name      = "jenkins-sa"
+    namespace = kubernetes_namespace_v1.jenkins.metadata[0].name
+    annotations = {
+      "eks.amazonaws.com/role-arn" = aws_iam_role.jenkins_kaniko_role.arn
+    }
+  }
+}
+
 resource "helm_release" "jenkins" {
   name             = "jenkins"
-  namespace        = "jenkins"
+  namespace        = kubernetes_namespace_v1.jenkins.metadata[0].name
   repository       = "https://charts.jenkins.io"
   chart            = "jenkins"
   version          = "5.0.16"
-  create_namespace = true
+  create_namespace = false
   timeout          = 600
   cleanup_on_fail  = true
 
@@ -60,19 +81,16 @@ resource "helm_release" "jenkins" {
       github_token    = var.github_token
     })
   ]
-}
 
-resource "kubernetes_service_account_v1" "jenkins_sa" {
-  metadata {
-    name      = "jenkins-sa"
-    namespace = "jenkins"
-    annotations = {
-      "eks.amazonaws.com/role-arn" = aws_iam_role.jenkins_kaniko_role.arn
+  set_sensitive = [
+    {
+      name  = "controller.admin.password"
+      value = var.jenkins_admin_password
     }
-  }
+  ]
 
   depends_on = [
-    helm_release.jenkins
+    kubernetes_service_account_v1.jenkins_sa
   ]
 }
 

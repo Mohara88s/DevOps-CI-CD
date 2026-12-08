@@ -10,21 +10,25 @@ metadata:
 spec:
   serviceAccountName: jenkins-sa
   containers:
-    - name: kaniko
+- name: kaniko
       image: gcr.io/kaniko-project/executor:v1.16.0-debug
       imagePullPolicy: Always
       command:
-        - sleep
+- sleep
       args:
-        - "99d"
-    - name: git
+- "99d"
+- name: git
       image: alpine/git
       command:
-        - sleep
+- sleep
       args:
-        - "99d"
+- "99d"
 """
     }
+  }
+
+  triggers {
+    pollSCM('H/2 * * * *')
   }
 
   environment {
@@ -39,15 +43,37 @@ spec:
   stages {
     stage('Build & Push Docker Image') {
       steps {
-        container('kaniko') {
-          sh '''
+        container('git') {
+          sh """
             set -e
+            cd "${WORKSPACE}"
+            git config --global --add safe.directory "${WORKSPACE}"
+            COMMIT_MSG=\$(git log -1 --pretty=%B)
+            case "\$COMMIT_MSG" in
+              *"[skip ci]"*|"chore(ci):"*)
+                echo "Skipping build for CI commit: \$COMMIT_MSG"
+                echo "SKIP_CI=true" > "${WORKSPACE}/ci_skip.env"
+                ;;
+              *)
+                echo "SKIP_CI=false" > "${WORKSPACE}/ci_skip.env"
+                ;;
+            esac
+          """
+        }
+
+        container('kaniko') {
+          sh """
+            set -e
+            . "${WORKSPACE}/ci_skip.env"
+            if [ "\$SKIP_CI" = "true" ]; then
+              echo "Skipping Kaniko build."
+              exit 0
+            fi
             /kaniko/executor \\
-              --context "$(pwd)/lesson-4/django" \\
-              --dockerfile "$(pwd)/lesson-4/django/Dockerfile" \\
-              --destination="${ECR_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}" \\
-              --cache=true
-          '''
+              --context "${WORKSPACE}/lesson-4/django" \\
+              --dockerfile "${WORKSPACE}/lesson-4/django/Dockerfile" \\
+              --destination="${ECR_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
+          """
         }
       }
     }
@@ -62,21 +88,40 @@ spec:
               passwordVariable: 'GIT_TOKEN'
             )
           ]) {
-            sh '''
+            sh """
               set -e
-              cd /home/jenkins/agent/workspace/goit-django-docker
+              cd "${WORKSPACE}"
+              . "${WORKSPACE}/ci_skip.env"
+              if [ "\$SKIP_CI" = "true" ]; then
+                echo "Skipping Git update."
+                exit 0
+              fi
+
               git config --global user.name "Jenkins CI"
               git config --global user.email "jenkins@example.com"
-              git config --global --add safe.directory /home/jenkins/agent/workspace/goit-django-docker
+              git config --global --add safe.directory "${WORKSPACE}"
 
-              sed -i "s|tag:.*|tag: \\"${IMAGE_TAG}\\"|g" "${VALUES_FILE}"
+              REMOTE_URL=\$(git remote get-url origin | sed "s#https://#https://\${GIT_USER}:\${GIT_TOKEN}@#")
+              git pull --rebase "\$REMOTE_URL" "${GIT_BRANCH}"
+
+              awk -v tag="${IMAGE_TAG}" '
+                /^image:/ { in_image = 1; print; next }
+                in_image && /^[^[:space:]]/ { in_image = 0 }
+                in_image && /^[[:space:]]*tag:/ {
+                  sub(/tag:.*/, "tag: \\"" tag "\\"")
+                  in_image = 0
+                }
+                { print }
+              ' "${VALUES_FILE}" > "${VALUES_FILE}.tmp" && mv "${VALUES_FILE}.tmp" "${VALUES_FILE}"
 
               git add "${VALUES_FILE}"
-              git commit -m "chore(ci): update image tag to ${IMAGE_TAG} [skip ci]"
-
-              REMOTE_URL=$(git remote get-url origin | sed "s#https://#https://${GIT_USER}:${GIT_TOKEN}@#")
-              git push "$REMOTE_URL" "HEAD:${GIT_BRANCH}"
-            '''
+              if ! git diff --cached --quiet; then
+                git commit -m "chore(ci): update image tag to ${IMAGE_TAG} [skip ci]"
+                git push "\$REMOTE_URL" "HEAD:${GIT_BRANCH}"
+              else
+                echo "No changes in ${VALUES_FILE} to commit."
+              fi
+            """
           }
         }
       }
