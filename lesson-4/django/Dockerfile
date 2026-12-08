@@ -8,4 +8,4 @@ ENV POSTGRES_NAME=${POSTGRES_DB}
 ENV POSTGRES_USER=${POSTGRES_USER}
 ENV POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
 COPY . .
-CMD ["python", "manage.py", "runserver", "0.0.0.0:8000"]
+CMD ["sh", "-c", "until python -c \"import socket; s=socket.create_connection(('${POSTGRES_HOST:-db}', int('${POSTGRES_PORT:-5432}')), timeout=2); s.close()\"; do echo 'Waiting for DB...'; sleep 2; done && python manage.py migrate --noinput && python manage.py runserver 0.0.0.0:8000"]
