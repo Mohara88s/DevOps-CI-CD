@@ -10,19 +10,19 @@ metadata:
 spec:
   serviceAccountName: jenkins-sa
   containers:
-- name: kaniko
+    - name: kaniko
       image: gcr.io/kaniko-project/executor:v1.16.0-debug
       imagePullPolicy: Always
       command:
-- sleep
+        - sleep
       args:
-- "99d"
-- name: git
+        - "99d"
+    - name: git
       image: alpine/git
       command:
-- sleep
+        - sleep
       args:
-- "99d"
+        - "99d"
 """
     }
   }
