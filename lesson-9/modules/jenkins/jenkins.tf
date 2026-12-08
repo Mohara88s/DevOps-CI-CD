@@ -28,17 +28,22 @@ resource "aws_iam_role_policy" "jenkins_ecr_policy" {
     Version = "2012-10-17",
     Statement = [
       {
+        Effect   = "Allow",
+        Action   = "ecr:GetAuthorizationToken",
+        Resource = "*"
+      },
+      {
         Effect = "Allow",
         Action = [
-          "ecr:GetAuthorizationToken",
           "ecr:BatchCheckLayerAvailability",
+          "ecr:BatchGetImage",
           "ecr:PutImage",
           "ecr:InitiateLayerUpload",
           "ecr:UploadLayerPart",
           "ecr:CompleteLayerUpload",
           "ecr:DescribeRepositories"
         ],
-        Resource = "*"
+        Resource = "arn:aws:ecr:eu-north-1:548088752866:repository/lesson-5-ecr"
       }
     ]
   })

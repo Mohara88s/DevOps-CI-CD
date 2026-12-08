@@ -26,5 +26,4 @@ repositories:
     password: "${github_token}"
 
 repoConfig:
-  insecure: "true"
   enableLfs: "true"
