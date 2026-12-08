@@ -11,6 +11,13 @@ variable "github_token" {
   description = "GitHub PAT"
   sensitive   = true
 }
+
+variable "jenkins_admin_password" {
+  type        = string
+  description = "Jenkins admin password"
+  sensitive   = true
+}
+
 # Підключаємо модуль для S3 та DynamoDB
 module "s3_backend" {
   source      = "./modules/s3-backend"          # Шлях до модуля
@@ -88,12 +95,13 @@ resource "kubernetes_storage_class_v1" "gp3" {
 }
 
 module "jenkins" {
-  source            = "./modules/jenkins"
-  cluster_name      = module.eks.eks_cluster_name
-  oidc_provider_arn = module.eks.oidc_provider_arn
-  oidc_provider_url = module.eks.oidc_provider_url
-  github_username   = var.github_username
-  github_token      = var.github_token
+  source                 = "./modules/jenkins"
+  cluster_name           = module.eks.eks_cluster_name
+  oidc_provider_arn      = module.eks.oidc_provider_arn
+  oidc_provider_url      = module.eks.oidc_provider_url
+  github_username        = var.github_username
+  github_token           = var.github_token
+  jenkins_admin_password = var.jenkins_admin_password
 
   providers = {
     helm = helm

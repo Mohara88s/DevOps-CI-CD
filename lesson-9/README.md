@@ -30,7 +30,7 @@ Docker-образу за допомогою **Kaniko**, оновлення те�
 ## Структура проєкту
 
 ```text
-lesson-7/
+lesson-9/
 │
 ├── main.tf                  # Головний файл для підключення модулів
 ├── backend.tf               # Налаштування бекенду для стейтів (S3)
@@ -62,22 +62,20 @@ lesson-7/
 │   ├── jenkins/             # Модуль для Helm-установки Jenkins
 │   │   ├── jenkins.tf       # Helm release для Jenkins
 │   │   ├── variables.tf     # Змінні (ресурси, креденшели, values)
-│   │   ├── providers.tf     # Оголошення провайдерів
 │   │   ├── values.yaml      # Конфігурація jenkins
 │   │   └── outputs.tf       # Виводи (URL, пароль адміністратора)
 │   │
 │   └── argo_cd/             # Модуль для Helm-установки Argo CD
-│       ├── jenkins.tf       # Helm release для Jenkins
+│       ├── argo_cd.tf       # Helm release для Argo CD
 │       ├── variables.tf     # Змінні (версія чарта, namespace, repo URL тощо)
-│       ├── providers.tf     # Kubernetes+Helm.  переносимо з модуля jenkins
 │       ├── values.yaml      # Кастомна конфігурація Argo CD
 │       ├── outputs.tf       # Виводи (hostname, initial admin password)
-│		    └──charts/                  # Helm-чарт для створення app'ів
-│ 	 	    ├── Chart.yaml
-│	  	    ├── values.yaml          # Список applications, repositories
-│			    └── templates/
-│		        ├── application.yaml
-│		        └── repository.yaml
+│       └── charts/          # Helm-чарт для створення app'ів
+│           ├── Chart.yaml
+│           ├── values.yaml  # Список applications, repositories
+│           └── templates/
+│               ├── application.yaml
+│               └── repository.yaml
 │
 ├── charts/
 │   └── django-app/          # Helm-чарт цільового застосунку
@@ -111,9 +109,10 @@ S3** з блокуванням через `use_lockfile = true` (без необ
 terraform init
 ```
 
-2. Завантажте значення `GITHUB_TOKEN` / `GITHUB_USERNAME` (або `TF_VAR_*`) із
-   локального `.env` у змінні середовища PowerShell, щоб Terraform міг передати
-   креденшели для репозиторію/Argo CD:
+2. Завантажте значення `GITHUB_TOKEN`, `GITHUB_USERNAME` та
+   `JENKINS_ADMIN_PASSWORD` (або `TF_VAR_*`) із локального `.env` у змінні
+   середовища PowerShell, щоб Terraform міг передати креденшели та пароль
+   адміністратора Jenkins:
 
 ```powershell
 Get-Content .env | ForEach-Object {
@@ -126,6 +125,9 @@ Get-Content .env | ForEach-Object {
     if ($name -eq "GITHUB_USERNAME" -or $name -eq "TF_VAR_github_username") {
       $env:TF_VAR_github_username = $value
     }
+    if ($name -eq "JENKINS_ADMIN_PASSWORD" -or $name -eq "TF_VAR_jenkins_admin_password") {
+      $env:TF_VAR_jenkins_admin_password = $value
+    }
   }
 }
 ```
@@ -137,6 +139,8 @@ Get-Content .env | ForEach-Object {
 terraform plan
 terraform apply
 ```
+
+![Створена інфраструктура](./pic/fin.jpg)
 
 4. Налаштуйте `kubectl` для роботи з кластером EKS:
 
@@ -161,9 +165,10 @@ kubectl get svc -n jenkins
 
 ![Сервіс Jenkins у кластері](./pic/jenkins1.jpg)
 
-2. Відкрийте веб-інтерфейс Jenkins за отриманим `EXTERNAL-IP`, перейдіть до
-   job/pipeline (`goit-django-docker` та `seed-job`) і запустіть збірку (**Build
-   Now**).
+2. Відкрийте веб-інтерфейс Jenkins за отриманим `EXTERNAL-IP`, увійдіть під
+   логіном `admin` та паролем із `JENKINS_ADMIN_PASSWORD` (з `.env`), перейдіть
+   до job/pipeline (`goit-django-docker` та `seed-job`) і запустіть збірку
+   (**Build Now**).
 
 ![Інтерфейс Jenkins та статус успішних збірок](./pic/jenkins.jpg)
 
@@ -190,10 +195,11 @@ Argo CD відстежує Helm-чарт `charts/django-app` у Git-репози
 тегом образу.
 
 1. Отримайте зовнішню адресу сервісу Argo CD (`argo-cd-argocd-server` типу
-   `LoadBalancer`):
+   `LoadBalancer`) та початковий пароль адміністратора (логін `admin`):
 
 ```powershell
 kubectl get svc -n argocd
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | ForEach-Object { [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($_)) }
 ```
 
 ![Сервіс Argo CD у кластері](./pic/argo-cd1.jpg)

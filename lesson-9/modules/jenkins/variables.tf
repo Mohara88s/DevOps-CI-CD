@@ -23,3 +23,9 @@ variable "oidc_provider_url" {
   type        = string
   description = "URL of the EKS OIDC provider"
 }
+
+variable "jenkins_admin_password" {
+  type        = string
+  description = "Jenkins admin password"
+  sensitive   = true
+}
