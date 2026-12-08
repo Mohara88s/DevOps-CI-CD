@@ -22,4 +22,4 @@ spec:
             - configMapRef:
                 name: {{ .Release.Name }}-config
           resources:
-            {{- toYaml .Values.resources | nindent 12 }}
+            {{- toYaml .Values.resources | nindent 14 }}

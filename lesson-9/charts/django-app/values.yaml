@@ -27,3 +27,7 @@ config:
   POSTGRES_USER: django_user
   POSTGRES_DB: django_db
   POSTGRES_PASSWORD: pass9764gd
+
+db:
+  enabled: true
+  image: postgres:15-alpine
