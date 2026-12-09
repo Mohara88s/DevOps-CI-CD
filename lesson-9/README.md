@@ -54,6 +54,7 @@ lesson-9/
 │   │   └── outputs.tf       # Виведення URL репозиторію
 │   │
 │   ├── eks/                 # Модуль для Kubernetes кластера
+│   │   ├── aws_ebs_csi_driver.tf     # Налаштування EBS CSI драйвера та прав
 │   │   ├── eks.tf           # Створення кластера EKS
 │   │   ├── node.tf          # Конфігурація Node Group (робочих вузлів)
 │   │   ├── variables.tf     # Змінні для EKS
@@ -63,7 +64,7 @@ lesson-9/
 │   │   ├── jenkins.tf       # Helm release для Jenkins
 │   │   ├── variables.tf     # Змінні (ресурси, креденшели, values)
 │   │   ├── values.yaml      # Конфігурація jenkins
-│   │   └── outputs.tf       # Виводи (URL, пароль адміністратора)
+│   │   └── outputs.tf       # Виводи (назва релізу та namespace)
 │   │
 │   └── argo_cd/             # Модуль для Helm-установки Argo CD
 │       ├── argo_cd.tf       # Helm release для Argo CD
@@ -83,6 +84,7 @@ lesson-9/
 │       │   ├── deployment.yaml
 │       │   ├── service.yaml
 │       │   ├── configmap.yaml
+│       │   ├── secret.yaml
 │       │   └── hpa.yaml
 │       ├── Chart.yaml
 │       └── values.yaml     # Параметри образу, сервісу, HPA та ConfigMap

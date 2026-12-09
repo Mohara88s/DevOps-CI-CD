@@ -21,5 +21,11 @@ spec:
           envFrom:
             - configMapRef:
                 name: {{ .Release.Name }}-config
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-db-secret
+                  key: POSTGRES_PASSWORD
           resources:
-            {{- toYaml .Values.resources | nindent 14 }}
+            {{- toYaml .Values.resources | nindent 16 }}
