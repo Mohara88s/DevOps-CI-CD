@@ -89,6 +89,7 @@ lesson-9/
 │   └── django-app/          # Helm-чарт цільового застосунку
 │       ├── templates/
 │       │   ├── deployment.yaml
+│       │   ├── db-deployment.yaml
 │       │   ├── service.yaml
 │       │   ├── configmap.yaml
 │       │   ├── secret.yaml
@@ -262,6 +263,10 @@ module "rds" {
 - **Змінити клас інстансу або кількість рідерів Aurora:** оновіть
   `instance_class` (наприклад, з `db.t3.micro` на `db.t3.medium`) та, за
   потреби, `aurora_replica_count`.
+
+### Перевірка запущеної бази даних в AWS
+
+![Статус бази даних myapp-db в AWS](./pic/myapp-db.jpg)
 
 ## 3. Як перевірити Jenkins job
 
