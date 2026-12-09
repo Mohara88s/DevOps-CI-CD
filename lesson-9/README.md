@@ -10,21 +10,25 @@ Docker-образу за допомогою **Kaniko**, оновлення те�
 
 ```text
 [Git Push / Запуск Jenkins Job]
-              │
-              ▼
-   Jenkins (Kubernetes Agent)
-      ├── Kaniko: збірка та push образу в Amazon ECR (lesson-5-ecr:<tag>)
-      └── Git: оновлення image.tag у charts/django-app/values.yaml та push у гілку
-              │
-              ▼
-    GitHub Repository (гілка lesson-8-9 / main)
-              │
-              ▼
-     Argo CD Application (стежить за Helm-чартом)
-              │
-              ▼
-   Amazon EKS Cluster (eks-cluster-demo)
-      └── Deployment / Service / ConfigMap / HPA (django-app)
+                │
+                ▼
+     Jenkins (Kubernetes Agent)
+        ├── Kaniko: збірка та push образу в Amazon ECR (lesson-5-ecr:<tag>)
+        └── Git: оновлення image.tag у charts/django-app/values.yaml та push у гілку
+                │
+                ▼
+      GitHub Repository (гілка lesson-db-module / main)
+                │
+                ▼
+       Argo CD Application (стежить за Helm-чартом charts/django-app)
+                │
+                ├──────────────────────────────────────────────┐
+                ▼                                              ▼
+     Amazon EKS Cluster (eks-cluster-demo)         Amazon RDS / Aurora (modules/rds)
+        ├── Deployment / Service / ConfigMap / HPA     ├── use_aurora = false -> aws_db_instance
+        ├── Local DB Pod + Service (db-deployment.yaml, │   (наприклад, myapp-db)
+        │   postgres.yaml, secret)                     └── use_aurora = true  -> aws_rds_cluster + writer
+        └── Metrics Server (metrics.k8s.io)              └── Subnet Group + Security Group + Parameter Group
 ```
 
 ## Структура проєкту
@@ -89,6 +93,7 @@ lesson-9/
 │   └── django-app/          # Helm-чарт цільового застосунку
 │       ├── templates/
 │       │   ├── deployment.yaml
+│       │   ├── db-deployment.yaml
 │       │   ├── service.yaml
 │       │   ├── configmap.yaml
 │       │   ├── secret.yaml
@@ -262,6 +267,10 @@ module "rds" {
 - **Змінити клас інстансу або кількість рідерів Aurora:** оновіть
   `instance_class` (наприклад, з `db.t3.micro` на `db.t3.medium`) та, за
   потреби, `aurora_replica_count`.
+
+### Перевірка запущеної бази даних в AWS
+
+![Статус бази даних myapp-db в AWS](./pic/myapp-db.jpg)
 
 ## 3. Як перевірити Jenkins job
 
