@@ -2,22 +2,24 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: db
+  name: {{ .Values.config.POSTGRES_HOST }}
+  labels:
+    app: {{ .Values.config.POSTGRES_HOST }}
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: db
+      app: {{ .Values.config.POSTGRES_HOST }}
   template:
     metadata:
       labels:
-        app: db
+        app: {{ .Values.config.POSTGRES_HOST }}
     spec:
       containers:
         - name: postgres
           image: {{ .Values.db.image }}
           ports:
-            - containerPort: 5432
+            - containerPort: {{ .Values.config.POSTGRES_PORT | int }}
           envFrom:
             - configMapRef:
                 name: {{ .Release.Name }}-config

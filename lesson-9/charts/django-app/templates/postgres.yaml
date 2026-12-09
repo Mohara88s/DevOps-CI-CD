@@ -1,33 +1,4 @@
 {{- if .Values.db.enabled }}
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: {{ .Values.config.POSTGRES_HOST }}
-  labels:
-    app: {{ .Values.config.POSTGRES_HOST }}
-spec:
-  replicas: 1
-  selector:
-    matchLabels:
-      app: {{ .Values.config.POSTGRES_HOST }}
-  template:
-    metadata:
-      labels:
-        app: {{ .Values.config.POSTGRES_HOST }}
-    spec:
-      containers:
-        - name: postgres
-          image: {{ .Values.db.image }}
-          ports:
-            - containerPort: {{ .Values.config.POSTGRES_PORT | int }}
-          env:
-            - name: POSTGRES_DB
-              value: {{ .Values.config.POSTGRES_DB | quote }}
-            - name: POSTGRES_USER
-              value: {{ .Values.config.POSTGRES_USER | quote }}
-            - name: POSTGRES_PASSWORD
-              value: {{ .Values.config.POSTGRES_PASSWORD | quote }}
----
 apiVersion: v1
 kind: Service
 metadata:
