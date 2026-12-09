@@ -72,3 +72,26 @@ output "argo_cd_admin_password_command" {
   value       = module.argo_cd.admin_password_command
   sensitive   = true
 }
+
+
+#-------------RDS / Aurora-------------
+
+output "db_endpoint" {
+  description = "Endpoint для підключення до БД (writer endpoint для Aurora або address для RDS)"
+  value       = module.rds.db_endpoint
+}
+
+output "db_reader_endpoint" {
+  description = "Reader endpoint для кластера Aurora (null для звичайного RDS)"
+  value       = module.rds.db_reader_endpoint
+}
+
+output "db_port" {
+  description = "Порт підключення до бази даних"
+  value       = module.rds.db_port
+}
+
+output "db_name" {
+  description = "Назва бази даних"
+  value       = module.rds.db_name
+}

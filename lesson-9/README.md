@@ -60,6 +60,13 @@ lesson-9/
 │   │   ├── variables.tf     # Змінні для EKS
 │   │   └── outputs.tf       # Виведення інформації про кластер
 │   │
+│   ├── rds/                 # Універсальний модуль для RDS та Aurora
+│   │   ├── rds.tf           # Створення стандартного RDS-інстансу та Parameter Group
+│   │   ├── aurora.tf        # Створення Aurora-кластера, writer, readers та Cluster PG
+│   │   ├── shared.tf        # Спільні ресурси: DB Subnet Group та Security Group
+│   │   ├── variables.tf     # Змінні модуля з типами, описами та дефолтами
+│   │   └── outputs.tf       # Виводи (endpoint, reader_endpoint, port, SG, subnet group)
+│   │
 │   ├── jenkins/             # Модуль для Helm-установки Jenkins
 │   │   ├── jenkins.tf       # Helm release для Jenkins
 │   │   ├── variables.tf     # Змінні (ресурси, креденшели, values)
@@ -119,8 +126,9 @@ terraform init
 ```powershell
 Get-Content .env | ForEach-Object {
   if ($_ -match '^\s*([^#][^=]*?)\s*=\s*(.*)\s*$') {
-    $name = $matches[1].Trim()
+    $name  = $matches[1].Trim()
     $value = $matches[2].Trim().Trim('"').Trim("'")
+
     if ($name -eq "GITHUB_TOKEN" -or $name -eq "TF_VAR_github_token") {
       $env:TF_VAR_github_token = $value
     }
@@ -129,6 +137,9 @@ Get-Content .env | ForEach-Object {
     }
     if ($name -eq "JENKINS_ADMIN_PASSWORD" -or $name -eq "TF_VAR_jenkins_admin_password") {
       $env:TF_VAR_jenkins_admin_password = $value
+    }
+    if ($name -eq "DB_PASSWORD" -or $name -eq "TF_VAR_password") {
+      $env:TF_VAR_password = $value
     }
   }
 }
@@ -154,7 +165,105 @@ aws eks update-kubeconfig --region eu-north-1 --name eks-cluster-demo
 
 ![Перевірка API-сервера EKS](./pic/complete3.jpg)
 
-## 2. Як перевірити Jenkins job
+## 2. Універсальний модуль бази даних (`modules/rds`)
+
+Модуль `modules/rds` дозволяє розгортати або **звичайний інстанс Amazon RDS**
+(`use_aurora = false`), або **кластер Amazon Aurora** з writer-інстансом і
+read-репліками (`use_aurora = true`). У обох режимах автоматично створюються:
+
+- `aws_db_subnet_group` (обирає публічні або приватні підмережі залежно від
+  `publicly_accessible`);
+- `aws_security_group` (відкриває порт БД — `5432` для PostgreSQL /
+  `aurora-postgresql` або `3306` для MySQL / `aurora-mysql`);
+- Parameter Group (`aws_db_parameter_group` для стандартного RDS або
+  `aws_rds_cluster_parameter_group` для Aurora) з підтримкою параметрів
+  (`max_connections`, `log_statement`, `work_mem` тощо).
+
+### Приклад використання модуля (`main.tf`)
+
+```hcl
+module "rds" {
+  source = "./modules/rds"
+
+  name                 = "myapp-db"
+  use_aurora           = false
+  aurora_replica_count = 2
+
+  # --- RDS-only ---
+  engine                     = "postgres"
+  engine_version             = "17.12"
+  parameter_group_family_rds = "postgres17"
+
+  # Common
+  instance_class          = "db.t3.micro"
+  allocated_storage       = 20
+  db_name                 = "myapp"
+  username                = "postgres"
+  password                = var.password
+  subnet_private_ids      = module.vpc.private_subnets
+  subnet_public_ids       = module.vpc.public_subnets
+  publicly_accessible     = true
+  vpc_id                  = module.vpc.vpc_id
+  multi_az                = true
+  backup_retention_period = 1
+  parameters = {
+    max_connections            = "200"
+    log_min_duration_statement = "500"
+  }
+
+  tags = {
+    Environment = "dev"
+    Project     = "myapp"
+  }
+}
+```
+
+### Опис усіх змінних модуля `modules/rds`
+
+| Змінна                          | Тип                    | За замовчуванням                                                        | Опис                                                                                                                  |
+| :------------------------------ | :--------------------- | :---------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
+| `name`                          | `string`               | — (обов'язкова)                                                         | Базова назва інстансу RDS або кластера Aurora                                                                         |
+| `use_aurora`                    | `bool`                 | `false`                                                                 | `false` — звичайний `aws_db_instance`; `true` — кластер Aurora (`aws_rds_cluster` + writer + readers)                 |
+| `engine`                        | `string`               | `"postgres"`                                                            | Рушій для звичайного RDS (наприклад, `postgres`, `mysql`)                                                             |
+| `engine_version`                | `string`               | `"17.2"`                                                                | Версія рушія для звичайного RDS                                                                                       |
+| `parameter_group_family_rds`    | `string`               | `"postgres17"`                                                          | Сімейство Parameter Group для звичайного RDS (має відповідати `engine` та версії, наприклад `postgres17`, `mysql8.0`) |
+| `engine_cluster`                | `string`               | `"aurora-postgresql"`                                                   | Рушій кластера Aurora (`aurora-postgresql` або `aurora-mysql`)                                                        |
+| `engine_version_cluster`        | `string`               | `"15.3"`                                                                | Версія рушія для кластера Aurora                                                                                      |
+| `parameter_group_family_aurora` | `string`               | `"aurora-postgresql15"`                                                 | Сімейство Cluster Parameter Group для Aurora (наприклад, `aurora-postgresql15`)                                       |
+| `aurora_replica_count`          | `number`               | `1`                                                                     | Кількість read-replica інстансів у кластері Aurora (додатково до основного `writer`)                                  |
+| `instance_class`                | `string`               | `"db.t3.micro"`                                                         | Клас обчислювального інстансу (наприклад, `db.t3.micro`, `db.t3.medium`, `db.r6g.large`)                              |
+| `allocated_storage`             | `number`               | `20`                                                                    | Обсяг диска в ГБ для звичайного RDS                                                                                   |
+| `db_name`                       | `string`               | — (обов'язкова)                                                         | Назва початкової бази даних усередині інстансу/кластера                                                               |
+| `username`                      | `string`               | — (обов'язкова)                                                         | Ім'я головного адміністратора БД                                                                                      |
+| `password`                      | `string` (`sensitive`) | — (обов'язкова)                                                         | Пароль головного адміністратора БД (передається через `var.password` / `TF_VAR_password`)                             |
+| `vpc_id`                        | `string`               | — (обов'язкова)                                                         | ID VPC, у якій створюються Security Group та Subnet Group                                                             |
+| `subnet_private_ids`            | `list(string)`         | — (обов'язкова)                                                         | Список ID приватних підмереж з модуля VPC                                                                             |
+| `subnet_public_ids`             | `list(string)`         | — (обов'язкова)                                                         | Список ID публічних підмереж з модуля VPC                                                                             |
+| `publicly_accessible`           | `bool`                 | `false`                                                                 | Визначає, чи доступний ресурс ззовні та які підмережі обирає Subnet Group (`true` — публічні, `false` — приватні)     |
+| `multi_az`                      | `bool`                 | `false`                                                                 | Вмикає Multi-AZ конфігурацію для звичайного RDS                                                                       |
+| `backup_retention_period`       | `number`               | `7`                                                                     | Кількість днів зберігання автоматичних резервних копій                                                                |
+| `skip_final_snapshot`           | `bool`                 | `true`                                                                  | Пропускає створення фінального снепшоту під час видалення ресурсу (`terraform destroy`)                               |
+| `parameters`                    | `map(string)`          | `max_connections = "200"`, `log_statement = "all"`, `work_mem = "4096"` | Карта параметрів для Parameter Group / Cluster Parameter Group                                                        |
+| `tags`                          | `map(string)`          | `{}`                                                                    | Теги для ресурсів модуля                                                                                              |
+
+### Як змінити тип БД, рушій або клас інстансу
+
+- **Перемкнутися між звичайною RDS та Aurora:** змініть `use_aurora = false` на
+  `use_aurora = true` (або навпаки) у `main.tf` та виконайте `terraform plan` і
+  `terraform apply`.
+- **Змінити рушій та версію звичайного RDS (наприклад, на MySQL 8.0):**
+  встановіть `use_aurora = false`, `engine = "mysql"`,
+  `engine_version = "8.0.39"` (актуальну підтримувану версію) та
+  `parameter_group_family_rds = "mysql8.0"`.
+- **Змінити рушій та версію Aurora (наприклад, на Aurora MySQL):** встановіть
+  `use_aurora = true`, `engine_cluster = "aurora-mysql"`,
+  `engine_version_cluster = "8.0.mysql_aurora.3.05.2"` (підтримувану версію) та
+  `parameter_group_family_aurora = "aurora-mysql8.0"`.
+- **Змінити клас інстансу або кількість рідерів Aurora:** оновіть
+  `instance_class` (наприклад, з `db.t3.micro` на `db.t3.medium`) та, за
+  потреби, `aurora_replica_count`.
+
+## 3. Як перевірити Jenkins job
 
 Jenkins працює у кластері та запускає збірки на динамічному **Kubernetes Agent**
 із контейнерами для **Kaniko** та **Git**.
