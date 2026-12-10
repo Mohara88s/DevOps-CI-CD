@@ -134,6 +134,7 @@ variable "skip_final_snapshot" {
 variable "parameters" {
   description = "Карта параметрів для Parameter Group (якщо null — підбирається автоматично під engine)"
   type        = map(string)
+  default     = null
 }
 
 variable "tags" {
