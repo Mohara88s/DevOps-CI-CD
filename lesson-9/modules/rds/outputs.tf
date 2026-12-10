@@ -27,3 +27,12 @@ output "subnet_group_name" {
   description = "Назва DB Subnet Group"
   value       = aws_db_subnet_group.default.name
 }
+
+output "master_user_secret_arn" {
+  description = "ARN секрету в AWS Secrets Manager (якщо manage_master_user_password = true)"
+  value = var.use_aurora ? (
+    try(aws_rds_cluster.aurora[0].master_user_secret[0].secret_arn, null)
+    ) : (
+    try(aws_db_instance.standard[0].master_user_secret[0].secret_arn, null)
+  )
+}

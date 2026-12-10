@@ -6,7 +6,8 @@ resource "aws_rds_cluster" "aurora" {
   engine_version                  = var.engine_version_cluster
   port                            = local.db_port
   master_username                 = var.username
-  master_password                 = var.password
+  manage_master_user_password     = var.manage_master_user_password ? true : null
+  master_password                 = var.manage_master_user_password ? null : var.password
   database_name                   = var.db_name
   db_subnet_group_name            = aws_db_subnet_group.default.name
   vpc_security_group_ids          = [aws_security_group.rds.id]
@@ -52,7 +53,7 @@ resource "aws_rds_cluster_parameter_group" "aurora" {
   description = "Aurora PG for ${var.name}"
 
   dynamic "parameter" {
-    for_each = var.parameters
+    for_each = local.effective_parameters
     content {
       name         = parameter.key
       value        = parameter.value

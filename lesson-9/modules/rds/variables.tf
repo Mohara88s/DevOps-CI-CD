@@ -74,9 +74,16 @@ variable "username" {
 }
 
 variable "password" {
-  description = "Пароль головного адміністратора БД (рекомендовано передавати через TF_VAR_password)"
+  description = "Пароль головного адміністратора БД (використовується, коли manage_master_user_password = false)"
   type        = string
+  default     = null
   sensitive   = true
+}
+
+variable "manage_master_user_password" {
+  description = "Керувати мастер-паролем автоматично через AWS Secrets Manager"
+  type        = bool
+  default     = false
 }
 
 variable "vpc_id" {
@@ -100,8 +107,14 @@ variable "publicly_accessible" {
   default     = false
 }
 
+variable "allowed_cidr_blocks" {
+  description = "Список дозволених CIDR-блоків для Security Group БД (якщо порожній — використовується CIDR VPC)"
+  type        = list(string)
+  default     = []
+}
+
 variable "multi_az" {
-  description = "Увімкнути Multi-AZ для звичайного RDS"
+  description = "Увімкнути Multi-AZ для звичайного RDS (для Aurora не застосовується — репліки задаються через aurora_replica_count)"
   type        = bool
   default     = false
 }
@@ -119,13 +132,8 @@ variable "skip_final_snapshot" {
 }
 
 variable "parameters" {
-  description = "Карта параметрів для Parameter Group (наприклад, max_connections, log_statement, work_mem)"
+  description = "Карта параметрів для Parameter Group (якщо null — підбирається автоматично під engine)"
   type        = map(string)
-  default = {
-    max_connections = "200"
-    log_statement   = "all"
-    work_mem        = "4096"
-  }
 }
 
 variable "tags" {
