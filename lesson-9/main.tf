@@ -59,11 +59,13 @@ module "eks" {
 
 
 data "aws_eks_cluster" "eks" {
-  name = module.eks.eks_cluster_name
+  name       = module.eks.eks_cluster_name
+  depends_on = [module.eks]
 }
 
 data "aws_eks_cluster_auth" "eks" {
-  name = module.eks.eks_cluster_name
+  name       = module.eks.eks_cluster_name
+  depends_on = [module.eks]
 }
 
 provider "kubernetes" {
@@ -143,19 +145,22 @@ module "rds" {
   parameter_group_family_rds = "postgres17"
 
   # Common
-  instance_class          = "db.t3.micro"
-  allocated_storage       = 20
-  db_name                 = "myapp"
-  username                = "postgres"
-  password                = var.password
-  subnet_private_ids      = module.vpc.private_subnets
-  subnet_public_ids       = module.vpc.public_subnets
-  publicly_accessible     = true
-  vpc_id                  = module.vpc.vpc_id
-  multi_az                = true
-  backup_retention_period = 1
+  instance_class              = "db.t3.micro"
+  allocated_storage           = 20
+  db_name                     = "myapp"
+  username                    = "postgres"
+  manage_master_user_password = true
+  subnet_private_ids          = module.vpc.private_subnets
+  subnet_public_ids           = module.vpc.public_subnets
+  publicly_accessible         = false
+  vpc_id                      = module.vpc.vpc_id
+  multi_az                    = true
+  backup_retention_period     = 1
+
   parameters = {
     max_connections            = "200"
+    log_statement              = "all"
+    work_mem                   = "16384"
     log_min_duration_statement = "500"
   }
 
