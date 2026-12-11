@@ -70,7 +70,7 @@ spec:
               exit 0
             fi
             /kaniko/executor \\
-              --context "${WORKSPACE}/Django" \\
+              --context "${WORKSPACE}/project/Django" \\
               --dockerfile Dockerfile \\
               --destination="${ECR_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
           """
