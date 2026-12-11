@@ -1,0 +1,358 @@
+# Final Project: CI/CD, GitOps та моніторинг у кластері Amazon EKS
+
+Повний автоматизований цикл розгортання інфраструктури, CI/CD, GitOps та
+моніторингу для Django-застосунку в AWS (`eu-north-1`) з використанням
+**Terraform** та **Helm**: від створення хмарного середовища (VPC, Amazon ECR,
+Amazon EKS, Amazon RDS, Jenkins, Argo CD, Prometheus, Grafana) до збірки
+Docker-образу через **Kaniko**, оновлення тегу в Git, синхронізації релізу через
+**Argo CD** та візуалізації метрик у **Grafana**.
+
+---
+
+## Архітектура та схема CI/CD і GitOps
+
+```text
+[Git Push / Запуск Jenkins Job]
+                │
+                ▼
+     Jenkins (Kubernetes Agent)
+        ├── Kaniko: збірка та push образу в Amazon ECR (lesson-5-ecr:<tag>)
+        └── Git: оновлення image.tag у charts/django-app/values.yaml та push у гілку
+                │
+                ▼
+      GitHub Repository (гілка: final-project)
+                │
+                ▼
+       Argo CD Application (стежить за Helm-чартом charts/django-app)
+                │
+                ├──────────────────────────────────────────────┐
+                ▼                                              ▼
+     Amazon EKS Cluster (eks-cluster-demo)         Amazon RDS / Aurora (modules/rds)
+        ├── Deployment / Service / ConfigMap / HPA     ├── use_aurora = false -> aws_db_instance
+        ├── Local DB Pod + Service / Secret            │   (myapp-db, PostgreSQL 17)
+        ├── Metrics Server (metrics.k8s.io)            └── use_aurora = true  -> aws_rds_cluster + writer
+        └── Monitoring Stack (namespace: monitoring)       └── Subnet Group + Security Group + PG
+            ├── Prometheus (збір метрик кластера)
+            └── Grafana (дашборди та візуалізація)
+```
+
+---
+
+## Структура проєкту
+
+```text
+project/
+│
+├── main.tf                       # Головний файл підключення модулів та провайдерів
+├── backend.tf                    # Віддалений бекенд стану Terraform (Amazon S3)
+├── outputs.tf                    # Загальні виводи ресурсів
+│
+├── modules/                      # Локальні модулі Terraform
+│   ├── s3-backend/               # Бакет S3 для зберігання terraform.tfstate
+│   │   ├── s3.tf
+│   │   ├── variables.tf
+│   │   └── outputs.tf
+│   │
+│   ├── vpc/                      # Мережева інфраструктура (VPC, Public/Private Subnets, IGW, NAT)
+│   │   ├── vpc.tf
+│   │   ├── routes.tf
+│   │   ├── variables.tf
+│   │   └── outputs.tf
+│   │
+│   ├── ecr/                      # Реєстр контейнерів Amazon ECR
+│   │   ├── ecr.tf
+│   │   ├── variables.tf
+│   │   └── outputs.tf
+│   │
+│   ├── eks/                      # Кластер Amazon EKS, Node Group та EBS CSI Driver
+│   │   ├── aws_ebs_csi_driver.tf
+│   │   ├── eks.tf
+│   │   ├── node.tf
+│   │   ├── variables.tf
+│   │   └── outputs.tf
+│   │
+│   ├── rds/                      # Універсальний модуль бази даних (RDS або Aurora)
+│   │   ├── rds.tf
+│   │   ├── aurora.tf
+│   │   ├── shared.tf
+│   │   ├── variables.tf
+│   │   └── outputs.tf
+│   │
+│   ├── jenkins/                  # Розгортання Jenkins через Helm
+│   │   ├── jenkins.tf
+│   │   ├── variables.tf
+│   │   ├── values.yaml
+│   │   └── outputs.tf
+│   │
+│   ├── argo_cd/                  # Розгортання Argo CD та декларативних Application через Helm
+│   │   ├── providers.tf
+│   │   ├── argo_cd.tf
+│   │   ├── variables.tf
+│   │   ├── values.yaml
+│   │   ├── outputs.tf
+│   │   └── charts/
+│   │       ├── Chart.yaml
+│   │       ├── values.yaml
+│   │       └── templates/
+│   │           ├── application.yaml
+│   │           └── repository.yaml
+│   │
+│   └── monitoring/               # Розгортання Prometheus та Grafana через Helm
+│       ├── providers.tf
+│       ├── monitoring.tf
+│       ├── variables.tf
+│       └── outputs.tf
+│
+├── charts/
+│   └── django-app/               # Helm-чарт цільового Django-застосунку
+│       ├── Chart.yaml
+│       ├── values.yaml           # Параметри образу, сервісу, HPA та ConfigMap
+│       └── templates/
+│           ├── deployment.yaml
+│           ├── db-deployment.yaml
+│           ├── service.yaml
+│           ├── configmap.yaml
+│           ├── secret.yaml
+│           └── hpa.yaml
+│
+├── Jenkinsfile                   # CI/CD пайплайн: Kaniko -> ECR -> оновлення values.yaml -> git push
+└── README.md                     # Документація проєкту
+```
+
+---
+
+## 1. Підготовка та розгортання інфраструктури (Terraform)
+
+### Віддалений бекенд стану (Amazon S3)
+
+Стан Terraform (`terraform.tfstate`) зберігається у віддаленому бакеті **Amazon
+S3** із блокуванням через `use_lockfile = true`. Якщо S3-бакет ще не існує,
+спершу створіть його через модуль `s3_backend` і після цього активуйте
+конфігурацію `backend "s3"` у `backend.tf`.
+
+### Крок 1. Ініціалізація та передача змінних оточення
+
+1. Створіть локальний файл `.env` у корені каталогу `project/` (файл додано до
+   `.gitignore` і не потрапляє в репозиторій):
+
+```env
+GITHUB_USERNAME=<ваш_github_username>
+GITHUB_TOKEN=<ваш_github_pat>
+JENKINS_ADMIN_PASSWORD=<пароль_адміністратора_jenkins>
+DB_PASSWORD=<пароль_бази_даних>
+GRAFANA_ADMIN_PASSWORD=<пароль_адміністратора_grafana>
+```
+
+2. Завантажте змінні з `.env` у поточну сесію PowerShell (у формат `TF_VAR_*`):
+
+```powershell
+Get-Content .env | ForEach-Object {
+  if ($_ -match '^\s*([^#][^=]*?)\s*=\s*(.*)\s*$') {
+    $name  = $matches[1].Trim()
+    $value = $matches[2].Trim().Trim('"').Trim("'")
+
+    if ($name -eq "GITHUB_TOKEN" -or $name -eq "TF_VAR_github_token") {
+      $env:TF_VAR_github_token = $value
+    }
+    if ($name -eq "GITHUB_USERNAME" -or $name -eq "TF_VAR_github_username") {
+      $env:TF_VAR_github_username = $value
+    }
+    if ($name -eq "JENKINS_ADMIN_PASSWORD" -or $name -eq "TF_VAR_jenkins_admin_password") {
+      $env:TF_VAR_jenkins_admin_password = $value
+    }
+    if ($name -eq "DB_PASSWORD" -or $name -eq "TF_VAR_password") {
+      $env:TF_VAR_password = $value
+    }
+    if ($name -eq "GRAFANA_ADMIN_PASSWORD" -or $name -eq "TF_VAR_grafana_admin_password") {
+      $env:TF_VAR_grafana_admin_password = $value
+    }
+  }
+}
+```
+
+3. Ініціалізуйте модулі та провайдери, перевірте конфігурацію й розгорніть
+   інфраструктуру:
+
+```powershell
+terraform init
+terraform validate
+terraform plan
+terraform apply
+```
+
+### Крок 2. Налаштування `kubectl` та перевірка стану кластера
+
+Оновіть конфігурацію `kubectl` для доступу до створеного кластера EKS:
+
+```powershell
+aws eks update-kubeconfig --region eu-north-1 --name eks-cluster-demo
+kubectl get nodes
+```
+
+Перевірте стан усіх розгорнутих компонентів у відповідних неймспейсах:
+
+```powershell
+kubectl get all -n jenkins
+kubectl get all -n argocd
+kubectl get all -n monitoring
+```
+
+---
+
+## 2. Доступність сервісів та перевірка моніторингу
+
+### Jenkins
+
+1. Прокиньте локальний порт до сервісу Jenkins:
+
+```powershell
+kubectl port-forward svc/jenkins 8080:8080 -n jenkins
+```
+
+2. Відкрийте у браузері `http://localhost:8080` (логін: `admin`, пароль:
+   значення `JENKINS_ADMIN_PASSWORD`).
+
+### Argo CD
+
+1. Отримайте початковий пароль адміністратора Argo CD (логін: `admin`):
+
+```powershell
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | ForEach-Object { [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($_)) }
+```
+
+2. Прокиньте порт до `argo-cd-argocd-server` (або `argocd-server`, залежно від
+   назви релізу):
+
+```powershell
+kubectl port-forward svc/argo-cd-argocd-server 8081:443 -n argocd
+```
+
+3. Відкрийте у браузері `https://localhost:8081`.
+
+### Prometheus та Grafana (Моніторинг)
+
+1. Прокиньте порт до сервісу Grafana:
+
+```powershell
+kubectl port-forward svc/grafana 3000:80 -n monitoring
+```
+
+2. Відкрийте у браузері `http://localhost:3000` (логін: `admin`, пароль:
+   значення `GRAFANA_ADMIN_PASSWORD`).
+3. Перейдіть у **Connections → Data sources** — джерело даних `Prometheus`
+   (`http://prometheus-server.monitoring.svc.cluster.local`) підключається
+   автоматично через модуль `modules/monitoring`. Імпортуйте стандартний дашборд
+   Kubernetes (наприклад, ID `315` або `6417`) для перегляду метрик CPU, пам'яті
+   та мережі кластера.
+4. За потреби прямого доступу до веб-інтерфейсу Prometheus виконайте:
+
+```powershell
+kubectl port-forward svc/prometheus-server 9090:80 -n monitoring
+```
+
+---
+
+## 3. Перевірка CI/CD (Jenkins + Kaniko + ECR) та GitOps (Argo CD)
+
+### Запуск пайплайна у Jenkins
+
+1. У веб-інтерфейсі Jenkins (`http://localhost:8080`) перейдіть до
+   pipeline-завдання (наприклад, `goit-django-docker`) та натисніть **Build
+   Now**.
+2. Збірка виконується на динамічному **Kubernetes Agent**, де:
+   - **Kaniko** збирає Docker-образ з `Dockerfile` без використання
+     привілейованого Docker-демона та завантажує його в Amazon ECR
+     (`lesson-5-ecr:<tag>`).
+   - **Git** оновлює значення `image.tag` у файлі
+     `charts/django-app/values.yaml` та виконує `git push` у репозиторій.
+3. Перевірте наявність зібраного образу в Amazon ECR:
+
+```powershell
+aws ecr describe-images --region eu-north-1 --repository-name lesson-5-ecr
+```
+
+### Синхронізація та автомасштабування в Argo CD
+
+1. В інтерфейсі Argo CD (`https://localhost:8081`) переконайтеся, що застосунок
+   `django-app` має статус:
+   - **App Health:** `Healthy`
+   - **Sync Status:** `Synced`
+2. Перевірте запущені поди застосунку, актуальний тег образу та роботу
+   `HorizontalPodAutoscaler` (HPA):
+
+```powershell
+kubectl get pods -n default -o wide
+kubectl get deploy -n default -o jsonpath="{range .items[*]}{.metadata.name}{'\t'}{.spec.template.spec.containers[*].image}{'\n'}{end}"
+kubectl get svc -n default
+kubectl get hpa
+kubectl top pods
+```
+
+---
+
+## 4. Універсальний модуль бази даних (`modules/rds`)
+
+Модуль `modules/rds` підтримує два режими роботи:
+
+- `use_aurora = false` — розгортає стандартний інстанс **Amazon RDS**
+  (`aws_db_instance`) з `aws_db_parameter_group`.
+- `use_aurora = true` — розгортає відмовостійкий кластер **Amazon Aurora**
+  (`aws_rds_cluster` + writer + read-репліки) з
+  `aws_rds_cluster_parameter_group`.
+
+У обох режимах автоматично створюються `aws_db_subnet_group` та
+`aws_security_group` із відкритим портом БД (`5432` для PostgreSQL / `3306` для
+MySQL) для CIDR поточної VPC.
+
+### Перевірка бази даних в AWS
+
+```powershell
+aws rds describe-db-instances --region eu-north-1 --db-instance-identifier myapp-db --query "DBInstances[0].{Status:DBInstanceStatus,Endpoint:Endpoint.Address,Engine:Engine,Version:EngineVersion}"
+```
+
+### Основні параметри модуля `modules/rds`
+
+| Змінна                        | Тип            | За замовчуванням      | Опис                                                                  |
+| :---------------------------- | :------------- | :-------------------- | :-------------------------------------------------------------------- |
+| `name`                        | `string`       | _(обов'язкова)_       | Базова назва інстансу RDS або кластера Aurora                         |
+| `use_aurora`                  | `bool`         | `false`               | `false` — стандартний RDS; `true` — кластер Aurora                    |
+| `engine`                      | `string`       | `"postgres"`          | Рушій для RDS (`postgres`, `mysql`)                                   |
+| `engine_version`              | `string`       | `"17.2"`              | Версія рушія для RDS (у `main.tf` задано `"17.12"`)                   |
+| `parameter_group_family_rds`  | `string`       | `"postgres17"`        | Сімейство Parameter Group для RDS                                     |
+| `engine_cluster`              | `string`       | `"aurora-postgresql"` | Рушій для Aurora (`aurora-postgresql`, `aurora-mysql`)                |
+| `aurora_replica_count`        | `number`       | `1`                   | Кількість read-реплік у кластері Aurora                               |
+| `instance_class`              | `string`       | `"db.t3.micro"`       | Клас обчислювального інстансу БД                                      |
+| `allocated_storage`           | `number`       | `20`                  | Обсяг диска в ГБ для стандартного RDS                                 |
+| `db_name`                     | `string`       | _(обов'язкова)_       | Назва початкової бази даних                                           |
+| `username`                    | `string`       | _(обов'язкова)_       | Ім'я адміністратора БД                                                |
+| `manage_master_user_password` | `bool`         | `false`               | Автоматичне керування паролем через AWS Secrets Manager               |
+| `vpc_id`                      | `string`       | _(обов'язкова)_       | ID VPC для створення Security Group та Subnet Group                   |
+| `subnet_private_ids`          | `list(string)` | _(обов'язкова)_       | Список ID приватних підмереж                                          |
+| `subnet_public_ids`           | `list(string)` | _(обов'язкова)_       | Список ID публічних підмереж                                          |
+| `publicly_accessible`         | `bool`         | `false`               | Публічна доступність БД (`false` — розміщення у приватних підмережах) |
+| `multi_az`                    | `bool`         | `false`               | Multi-AZ відмовостійкість для звичайного RDS                          |
+| `backup_retention_period`     | `number`       | `7`                   | Термін зберігання резервних копій у днях                              |
+| `skip_final_snapshot`         | `bool`         | `true`                | Пропускати фінальний снепшот під час `terraform destroy`              |
+
+---
+
+## 5. Видалення ресурсів та безпека витрат
+
+> ⚠️ **УВАГА!** Після завершення перевірки обов'язково видаліть хмарні ресурси,
+> щоб уникнути нарахування оплати за EKS, EC2-ноди та RDS.
+
+1. Видаліть створену інфраструктуру:
+
+```powershell
+terraform destroy -auto-approve
+```
+
+2. **Порядок повторного запуску після видалення:** під час повного
+   `terraform destroy` також видаляється S3-бакет із модулем `s3_backend`, який
+   використовується для збереження стану Terraform (`backend.tf`). Якщо ви
+   плануєте розгорнути інфраструктуру повторно з нуля:
+   - Тимчасово закоментуйте блок `backend "s3"` у `backend.tf`.
+   - Виконайте `terraform init` та `terraform apply -target=module.s3_backend`,
+     щоб знову створити бакет.
+   - Поверніть блок `backend "s3"`, виконайте `terraform init -migrate-state` і
+     запустіть повний `terraform apply`.

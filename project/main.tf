@@ -1,6 +1,7 @@
 provider "aws" {
   region = "eu-north-1"
 }
+
 variable "github_username" {
   type        = string
   description = "GitHub username"
@@ -24,20 +25,26 @@ variable "password" {
   sensitive   = true
 }
 
+variable "grafana_admin_password" {
+  type        = string
+  description = "Grafana admin password"
+  sensitive   = true
+}
+
 # Підключаємо модуль для S3 та DynamoDB
 module "s3_backend" {
-  source      = "./modules/s3-backend"          # Шлях до модуля
-  bucket_name = "terraform-state-bucket-141088" # Ім'я S3-бакета
+  source      = "./modules/s3-backend"
+  bucket_name = "terraform-state-bucket-141088"
 }
 
 # Підключаємо модуль для VPC
 module "vpc" {
-  source             = "./modules/vpc"                               # Шлях до модуля VPC
-  vpc_cidr_block     = "10.0.0.0/16"                                 # CIDR блок для VPC
-  public_subnets     = ["10.0.1.0/24", "10.0.2.0/24", "10.0.3.0/24"] # Публічні підмережі
-  private_subnets    = ["10.0.4.0/24", "10.0.5.0/24", "10.0.6.0/24"] # Приватні підмережі
-  availability_zones = ["eu-north-1a", "eu-north-1b", "eu-north-1c"] # Зони доступності
-  vpc_name           = "vpc"                                         # Ім'я VPC
+  source             = "./modules/vpc"
+  vpc_cidr_block     = "10.0.0.0/16"
+  public_subnets     = ["10.0.1.0/24", "10.0.2.0/24", "10.0.3.0/24"]
+  private_subnets    = ["10.0.4.0/24", "10.0.5.0/24", "10.0.6.0/24"]
+  availability_zones = ["eu-north-1a", "eu-north-1b", "eu-north-1c"]
+  vpc_name           = "vpc"
 }
 
 # Підключаємо модуль ECR
@@ -49,21 +56,15 @@ module "ecr" {
 
 module "eks" {
   source        = "./modules/eks"
-  cluster_name  = "eks-cluster-demo"        # Назва кластера
-  subnet_ids    = module.vpc.public_subnets # ID підмереж
-  instance_type = "t3.small"                # Тип інстансів
-  desired_size  = 2                         # Бажана кількість нодів
-  max_size      = 3                         # Максимальна кількість нодів
-  min_size      = 1                         # Мінімальна кількість нодів
+  cluster_name  = "eks-cluster-demo"
+  subnet_ids    = module.vpc.public_subnets
+  instance_type = "t3.small"
+  desired_size  = 3
+  max_size      = 4
+  min_size      = 1
 }
-
 
 data "aws_eks_cluster" "eks" {
-  name       = module.eks.eks_cluster_name
-  depends_on = [module.eks]
-}
-
-data "aws_eks_cluster_auth" "eks" {
   name       = module.eks.eks_cluster_name
   depends_on = [module.eks]
 }
@@ -71,14 +72,23 @@ data "aws_eks_cluster_auth" "eks" {
 provider "kubernetes" {
   host                   = data.aws_eks_cluster.eks.endpoint
   cluster_ca_certificate = base64decode(data.aws_eks_cluster.eks.certificate_authority[0].data)
-  token                  = data.aws_eks_cluster_auth.eks.token
+
+  exec {
+    api_version = "client.authentication.k8s.io/v1beta1"
+    command     = "aws"
+    args        = ["eks", "get-token", "--cluster-name", data.aws_eks_cluster.eks.name, "--region", "eu-north-1"]
+  }
 }
 
 provider "helm" {
   kubernetes = {
     host                   = data.aws_eks_cluster.eks.endpoint
     cluster_ca_certificate = base64decode(data.aws_eks_cluster.eks.certificate_authority[0].data)
-    token                  = data.aws_eks_cluster_auth.eks.token
+    exec = {
+      api_version = "client.authentication.k8s.io/v1beta1"
+      command     = "aws"
+      args        = ["eks", "get-token", "--cluster-name", data.aws_eks_cluster.eks.name, "--region", "eu-north-1"]
+    }
   }
 }
 
@@ -112,7 +122,8 @@ module "jenkins" {
   jenkins_admin_password = var.jenkins_admin_password
 
   providers = {
-    helm = helm
+    kubernetes = kubernetes
+    helm       = helm
   }
 
   depends_on = [
@@ -127,6 +138,11 @@ module "argo_cd" {
   github_username = var.github_username
   github_token    = var.github_token
 
+  providers = {
+    kubernetes = kubernetes
+    helm       = helm
+  }
+
   depends_on = [
     kubernetes_storage_class_v1.gp3
   ]
@@ -139,12 +155,10 @@ module "rds" {
   use_aurora           = false
   aurora_replica_count = 2
 
-  # --- RDS-only ---
   engine                     = "postgres"
   engine_version             = "17.12"
   parameter_group_family_rds = "postgres17"
 
-  # Common
   instance_class              = "db.t3.micro"
   allocated_storage           = 20
   db_name                     = "myapp"
@@ -168,4 +182,20 @@ module "rds" {
     Environment = "dev"
     Project     = "myapp"
   }
+}
+
+module "monitoring" {
+  source = "./modules/monitoring"
+
+  namespace              = "monitoring"
+  grafana_admin_password = var.grafana_admin_password
+
+  providers = {
+    kubernetes = kubernetes
+    helm       = helm
+  }
+
+  depends_on = [
+    kubernetes_storage_class_v1.gp3
+  ]
 }
