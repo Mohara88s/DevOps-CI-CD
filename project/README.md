@@ -1,4 +1,4 @@
-# Lesson 9: CI/CD та GitOps пайплайн: Jenkins + Kaniko + ECR + Helm + Argo CD у кластері Amazon EKS
+# Project: CI/CD та GitOps пайплайн: Jenkins + Kaniko + ECR + Helm + Argo CD у кластері Amazon EKS
 
 У цьому модулі реалізовано повний автоматизований цикл CI/CD та GitOps для
 Django-застосунку в AWS (`eu-north-1`): від розгортання інфраструктури (VPC,
@@ -35,7 +35,7 @@ Docker-образу за допомогою **Kaniko**, оновлення те�
 ## Структура проєкту
 
 ```
-lesson-9/
+project/
 │
 ├── main.tf                  # Головний файл для підключення модулів
 ├── backend.tf               # Налаштування бекенду для стейтів (S3)

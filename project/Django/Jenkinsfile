@@ -36,7 +36,7 @@ spec:
     ECR_REGISTRY = "548088752866.dkr.ecr.eu-north-1.amazonaws.com"
     IMAGE_NAME   = "lesson-5-ecr"
     IMAGE_TAG    = "build-${BUILD_NUMBER}"
-    VALUES_FILE  = "lesson-9/charts/django-app/values.yaml"
+    VALUES_FILE  = "project/charts/django-app/values.yaml"
     GIT_BRANCH   = "main"
   }
 
@@ -70,8 +70,8 @@ spec:
               exit 0
             fi
             /kaniko/executor \\
-              --context "${WORKSPACE}/lesson-4/django" \\
-              --dockerfile "${WORKSPACE}/lesson-4/django/Dockerfile" \\
+              --context "${WORKSPACE}/Django-4/app" \\
+              --dockerfile "${WORKSPACE}/Django/Dockerfile" \\
               --destination="${ECR_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
           """
         }
