@@ -6,7 +6,7 @@ applications:
     project: default
     source:
       repoURL: https://github.com/Mohara88s/DevOps-CI-CD.git
-      path: lesson-9/charts/django-app
+      path: project/charts/django-app
       targetRevision: main
       helm:
         valueFiles:

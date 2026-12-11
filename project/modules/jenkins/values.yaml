@@ -74,7 +74,7 @@ controller:
                                 branches("*/main")
                               }
                             }
-                            scriptPath("lesson-9/Jenkinsfile")
+                            scriptPath("project/Django/Jenkinsfile")
                           }
                         }
                       }
