@@ -32,3 +32,14 @@ resource "helm_release" "argo_apps" {
     helm_release.argo_cd
   ]
 }
+
+terraform {
+  required_providers {
+    kubernetes = {
+      source = "hashicorp/kubernetes"
+    }
+    helm = {
+      source = "hashicorp/helm"
+    }
+  }
+}
