@@ -71,7 +71,7 @@ spec:
             fi
             /kaniko/executor \\
               --context "${WORKSPACE}/Django" \\
-              --dockerfile "${WORKSPACE}/Django/Dockerfile" \\
+              --dockerfile Dockerfile \\
               --destination="${ECR_REGISTRY}/${IMAGE_NAME}:${IMAGE_TAG}"
           """
         }
