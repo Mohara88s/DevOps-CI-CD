@@ -57,11 +57,11 @@ module "ecr" {
 module "eks" {
   source        = "./modules/eks"
   cluster_name  = "eks-cluster-demo"
-  subnet_ids    = module.vpc.public_subnets
+  subnet_ids    = module.vpc.private_subnets
   instance_type = "t3.small"
   desired_size  = 3
   max_size      = 4
-  min_size      = 1
+  min_size      = 2
 }
 
 data "aws_eks_cluster" "eks" {
