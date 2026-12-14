@@ -188,6 +188,8 @@ terraform plan
 terraform apply
 ```
 
+![jenkins](./pic/1.jpg)
+
 ### Крок 2. Налаштування `kubectl` та перевірка стану кластера
 
 Оновіть конфігурацію `kubectl` для доступу до створеного кластера EKS:
@@ -197,6 +199,8 @@ aws eks update-kubeconfig --region eu-north-1 --name eks-cluster-demo
 kubectl get nodes
 ```
 
+![jenkins](./pic/2.jpg)
+
 Перевірте стан усіх розгорнутих компонентів у відповідних неймспейсах:
 
 ```powershell
@@ -204,6 +208,8 @@ kubectl get all -n jenkins
 kubectl get all -n argocd
 kubectl get all -n monitoring
 ```
+
+![jenkins](./pic/3.jpg) ![argocd](./pic/4.jpg) ![monitoring](./pic/5.jpg)
 
 ---
 
@@ -214,11 +220,15 @@ kubectl get all -n monitoring
 1. Прокиньте локальний порт до сервісу Jenkins:
 
 ```powershell
-kubectl port-forward svc/jenkins 8080:8080 -n jenkins
+kubectl port-forward svc/jenkins 8080:80 -n jenkins
 ```
+
+![jenkins](./pic/6.jpg)
 
 2. Відкрийте у браузері `http://localhost:8080` (логін: `admin`, пароль:
    значення `JENKINS_ADMIN_PASSWORD`).
+
+![jenkins](./pic/7.jpg)
 
 ### Argo CD
 
@@ -228,14 +238,17 @@ kubectl port-forward svc/jenkins 8080:8080 -n jenkins
 kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | ForEach-Object { [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($_)) }
 ```
 
-2. Прокиньте порт до `argo-cd-argocd-server` (або `argocd-server`, залежно від
-   назви релізу):
+2. Прокиньте порт до `argo-cd-argocd-server`:
 
 ```powershell
 kubectl port-forward svc/argo-cd-argocd-server 8081:443 -n argocd
 ```
 
+![argocd](./pic/8.jpg)
+
 3. Відкрийте у браузері `https://localhost:8081`.
+
+![argocd](./pic/9.jpg)
 
 ### Prometheus та Grafana (Моніторинг)
 
@@ -245,18 +258,25 @@ kubectl port-forward svc/argo-cd-argocd-server 8081:443 -n argocd
 kubectl port-forward svc/grafana 3000:80 -n monitoring
 ```
 
+![monitoring](./pic/10.jpg)
+
 2. Відкрийте у браузері `http://localhost:3000` (логін: `admin`, пароль:
    значення `GRAFANA_ADMIN_PASSWORD`).
 3. Перейдіть у **Connections → Data sources** — джерело даних `Prometheus`
    (`http://prometheus-server.monitoring.svc.cluster.local`) підключається
    автоматично через модуль `modules/monitoring`. Імпортуйте стандартний дашборд
-   Kubernetes (наприклад, ID `315` або `6417`) для перегляду метрик CPU, пам'яті
-   та мережі кластера.
+   Kubernetes (наприклад, ID `1860`, `315` або `6417`) для перегляду метрик CPU,
+   пам'яті та мережі кластера.
+
+![monitoring](./pic/11.jpg) ![monitoring](./pic/12.jpg)
+
 4. За потреби прямого доступу до веб-інтерфейсу Prometheus виконайте:
 
 ```powershell
 kubectl port-forward svc/prometheus-server 9090:80 -n monitoring
 ```
+
+![monitoring](./pic/13.jpg) ![monitoring](./pic/14.jpg)
 
 ---
 
@@ -285,7 +305,12 @@ aws ecr describe-images --region eu-north-1 --repository-name lesson-5-ecr
    `django-app` має статус:
    - **App Health:** `Healthy`
    - **Sync Status:** `Synced`
-2. Перевірте запущені поди застосунку, актуальний тег образу та роботу
+2. **Встановіть `metrics-server` у простір імен `kube-system`:**
+   ```bash
+   kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+   kubectl rollout status deployment/metrics-server -n kube-system --timeout=120s
+   ```
+3. Перевірте запущені поди застосунку, актуальний тег образу та роботу
    `HorizontalPodAutoscaler` (HPA):
 
 ```powershell
@@ -295,6 +320,8 @@ kubectl get svc -n default
 kubectl get hpa
 kubectl top pods
 ```
+
+![monitoring](./pic/15.jpg)
 
 ---
 
