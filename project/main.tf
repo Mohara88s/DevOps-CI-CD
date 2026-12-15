@@ -214,10 +214,7 @@ data "aws_secretsmanager_secret_version" "rds_master" {
 }
 
 locals {
-  rds_secret = try(
-    jsondecode(data.aws_secretsmanager_secret_version.rds_master["rds"].secret_string),
-    null
-  )
+  rds_secret = jsondecode(data.aws_secretsmanager_secret_version.rds_master["rds"].secret_string)
 }
 
 resource "kubernetes_config_map_v1" "django_rds_config" {
@@ -247,7 +244,7 @@ resource "kubernetes_secret_v1" "django_db_secret" {
   }
 
   data = {
-    POSTGRES_PASSWORD = try(local.rds_secret.password, "")
+    POSTGRES_PASSWORD = local.rds_secret.password
     DJANGO_SECRET_KEY = var.django_secret_key
   }
 

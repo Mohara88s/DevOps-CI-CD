@@ -23,5 +23,3 @@ resources:
 
 db:
   enabled: false
-  image: postgres:15-alpine
-  password: ""
