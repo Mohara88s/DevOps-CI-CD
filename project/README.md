@@ -267,8 +267,8 @@ kubectl port-forward svc/grafana 3000:80 -n monitoring
 3. Перейдіть у **Connections → Data sources** — джерело даних `Prometheus`
    (`http://prometheus-server.monitoring.svc.cluster.local`) підключається
    автоматично через модуль `modules/monitoring`. Імпортуйте стандартний дашборд
-   Kubernetes (наприклад, ID `1860`, `315` або `6417`) для перегляду метрик CPU,
-   пам'яті та мережі кластера.
+   Kubernetes (наприклад, ID `315` або `6417`) для перегляду метрик CPU, пам'яті
+   та мережі кластера. Дашборд з ID `1860` імпортовано за замовчуванням.
 
 ![monitoring](./pic/11.jpg) ![monitoring](./pic/12.jpg)
 
@@ -277,6 +277,8 @@ kubectl port-forward svc/grafana 3000:80 -n monitoring
 ```powershell
 kubectl port-forward svc/prometheus-server 9090:80 -n monitoring
 ```
+
+та відкрийте у браузері `http://localhost:9090`
 
 ![monitoring](./pic/13.jpg) ![monitoring](./pic/14.jpg)
 
@@ -307,12 +309,7 @@ aws ecr describe-images --region eu-north-1 --repository-name lesson-5-ecr
    `django-app` має статус:
    - **App Health:** `Healthy`
    - **Sync Status:** `Synced`
-2. **Встановіть `metrics-server` у простір імен `kube-system`:**
-   ```bash
-   kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
-   kubectl rollout status deployment/metrics-server -n kube-system --timeout=120s
-   ```
-3. Перевірте запущені поди застосунку, актуальний тег образу та роботу
+2. Перевірте запущені поди застосунку, актуальний тег образу та роботу
    `HorizontalPodAutoscaler` (HPA):
 
 ```powershell
