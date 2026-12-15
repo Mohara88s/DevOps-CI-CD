@@ -31,6 +31,12 @@ variable "grafana_admin_password" {
   sensitive   = true
 }
 
+variable "django_secret_key" {
+  type        = string
+  description = "Django secret key"
+  sensitive   = true
+}
+
 # Підключаємо модуль для S3 та DynamoDB
 module "s3_backend" {
   source      = "./modules/s3-backend"
@@ -196,6 +202,75 @@ module "monitoring" {
   }
 
   depends_on = [
+    kubernetes_storage_class_v1.gp3
+  ]
+}
+
+data "aws_secretsmanager_secret_version" "rds_master" {
+  for_each = { rds = true }
+
+  secret_id  = module.rds.master_user_secret_arn
+  depends_on = [module.rds]
+}
+
+locals {
+  rds_secret = try(
+    jsondecode(data.aws_secretsmanager_secret_version.rds_master["rds"].secret_string),
+    null
+  )
+}
+
+resource "kubernetes_config_map_v1" "django_rds_config" {
+  metadata {
+    name      = "django-app-rds-config"
+    namespace = "default"
+  }
+
+  data = {
+    POSTGRES_HOST = module.rds.db_endpoint
+    POSTGRES_PORT = "5432"
+    POSTGRES_USER = "postgres"
+    POSTGRES_DB   = "myapp"
+  }
+
+  depends_on = [
+    module.eks,
+    module.rds,
+    kubernetes_storage_class_v1.gp3
+  ]
+}
+
+resource "kubernetes_secret_v1" "django_db_secret" {
+  metadata {
+    name      = "django-app-db-secret"
+    namespace = "default"
+  }
+
+  data = {
+    POSTGRES_PASSWORD = try(local.rds_secret.password, "")
+    DJANGO_SECRET_KEY = var.django_secret_key
+  }
+
+  type = "Opaque"
+
+  depends_on = [
+    module.eks,
+    module.rds,
+    kubernetes_storage_class_v1.gp3
+  ]
+}
+
+resource "helm_release" "metrics_server" {
+  name             = "metrics-server"
+  namespace        = "kube-system"
+  repository       = "https://kubernetes-sigs.github.io/metrics-server/"
+  chart            = "metrics-server"
+  create_namespace = false
+  timeout          = 300
+  cleanup_on_fail  = true
+
+  depends_on = [
+    module.eks,
     kubernetes_storage_class_v1.gp3
   ]
 }

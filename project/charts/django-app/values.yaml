@@ -21,13 +21,7 @@ resources:
     cpu: 500m
     memory: 512Mi
 
-config:
-  POSTGRES_HOST: db
-  POSTGRES_PORT: 5432
-  POSTGRES_USER: django_user
-  POSTGRES_DB: django_db
-
 db:
-  enabled: true
+  enabled: false
   image: postgres:15-alpine
-  password: "changeme"
+  password: ""
