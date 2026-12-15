@@ -338,6 +338,12 @@ kubectl top pods
 `aws_security_group` із відкритим портом БД (`5432` для PostgreSQL / `3306` для
 MySQL) для CIDR поточної VPC.
 
+> **Ротація пароля БД:** При `manage_master_user_password = true` після зміни
+> або ротації пароля в AWS Secrets Manager необхідно оновити Kubernetes Secret
+> (`django-app-db-secret`) через `terraform apply` (у продакшн-середовищі для
+> автоматичної синхронізації використовують External Secrets Operator або CSI
+> Secret Provider).
+
 ### Перевірка бази даних в AWS
 
 ```powershell

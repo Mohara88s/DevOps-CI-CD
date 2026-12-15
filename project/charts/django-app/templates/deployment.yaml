@@ -26,4 +26,4 @@ spec:
                 name: django-app-db-secret
                 optional: true
           resources:
-            {{- toYaml .Values.resources | nindent 16 }}
+            {{- toYaml .Values.resources | nindent 12 }}
