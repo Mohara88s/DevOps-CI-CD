@@ -20,12 +20,10 @@ spec:
             - containerPort: {{ .Values.service.port }}
           envFrom:
             - configMapRef:
-                name: {{ .Release.Name }}-config
-          env:
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Release.Name }}-db-secret
-                  key: POSTGRES_PASSWORD
+                name: django-app-rds-config
+                optional: true
+            - secretRef:
+                name: django-app-db-secret
+                optional: true
           resources:
             {{- toYaml .Values.resources | nindent 16 }}

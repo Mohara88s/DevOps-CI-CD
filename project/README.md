@@ -83,7 +83,6 @@ project/
 │   │   └── outputs.tf       # Виводи (назва релізу та namespace)
 │   │
 │   ├── monitoring/          # Розгортання Prometheus та Grafana через Helm
-│   │   ├── providers.tf     # Оголошення провайдерів kubernetes та helm
 │   │   ├── variables.tf     # Вхідні змінні (namespace, версії чартів, пароль Grafana)
 │   │   ├── monitoring.tf    # Namespace та helm_release для Prometheus і Grafana
 │   │   └── outputs.tf       # Виводи (namespace, назви сервісів)
@@ -173,6 +172,9 @@ Get-Content .env | ForEach-Object {
     }
     if ($name -eq "GRAFANA_ADMIN_PASSWORD" -or $name -eq "TF_VAR_grafana_admin_password") {
       $env:TF_VAR_grafana_admin_password = $value
+    }
+    if ($name -eq "DJANGO_SECRET_KEY" -or $name -eq "TF_VAR_django_secret_key") {
+      $env:TF_VAR_django_secret_key = $value
     }
   }
 }
